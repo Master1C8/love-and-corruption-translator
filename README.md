@@ -6,7 +6,7 @@ Desktop launcher for real-time translation of the downloaded **Love and Corrupti
 
 1. Extract the game download. Keep its HTML entry point and assets together.
 2. Install Google Chrome or Microsoft Edge. Extract the matching translator ZIP and open **Love and Corruption Translator**.
-3. Choose the game's HTML file. In the game window, select a target language in the translator panel. English restores the source. The panel also has the original-text toggle, cache controls, and optional OpenAI-compatible provider settings.
+3. Choose `LoveAndCorruption.html` from the extracted v0.4.15 Public folder. In the game window, select a target language in the translator panel. English restores the source. The panel also has the original-text toggle, cache controls, and optional OpenAI-compatible provider settings.
 
 Windows uses an x64 launcher and Python runtime. Windows on Arm requires x64 emulation. The macOS app bundles separate Apple Silicon and Intel Python runtimes and is ad hoc signed. The Windows executable is unsigned.
 
@@ -22,7 +22,7 @@ python3 scripts/build.py --bundle-only
 python3 -m unittest discover -s tests -v
 ```
 
-The browser test uses a local synthetic page, an isolated Chrome profile, and a stubbed provider. It does not launch the distributed game or call a translation provider. Windows native execution and in-game acceptance are pending. There is no reviewed game glossary bundled with this build.
+The automated browser test uses a synthetic page, an isolated Chrome profile, and a stubbed provider. A separate macOS attachment check used the supplied public v0.4.15 archive (SHA-256 `19e8b03e3f7fd07c64e93676129319e7d3b82b8c3f55be7cfd74e5c97ee2b823`). The panel attached to the main menu, translated a custom choice in the first intro passage with a stubbed provider, and the translated choice advanced to the next passage. The original-text toggle and authenticated local bridge also passed. Live provider calls, native Windows execution, and later game routes are unverified. There is no reviewed game glossary bundled with this build.
 
 The shared translator panel, translation runtime, settings, cache, provider registry, and credential helper are reused verbatim from [CoC2 Translator](https://github.com/Master1C8/coc2-translation-mod/tree/3180aa24838b3d25c8cbe93ddc9c7b67430b9b98) under its license. The platform launchers swap CoC2's Steam/Electron entry point for a downloaded HTML file in a dedicated Chromium window. Browser attachment and the helper are restricted to loopback. Provider keys use macOS Keychain or Windows Credential Manager.
 

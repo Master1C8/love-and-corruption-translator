@@ -2,10 +2,10 @@
   "use strict";
 
   const story = "#passages .passage";
-  const control = "a,button,[role='link'],[role='button'],select";
-  const tooltip = "[role='tooltip']";
+  const control = "a,button,[role='link'],[role='button'],select,.actionLink";
+  const tooltip = "[role='tooltip'],#skillTooltip,#inventoryTooltip,#storageTooltip";
   const privateSelectors = Object.freeze([
-    "tw-storydata", "#saves-list", "#saveDescContainer",
+    "tw-storydata", "#init-screen", "#saves-list", "#saveDescContainer",
     "[contenteditable]:not([contenteditable='false'])"
   ]);
 

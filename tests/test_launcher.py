@@ -26,7 +26,9 @@ FIXTURE = """<!doctype html><html><head><meta charset="utf-8">
 <tw-storydata name="Love and Corruption" format="SugarCube"
  ifid="FA801BD9-3F8E-4A97-8D2D-2CF9F6417EF0" hidden>Unrendered prose</tw-storydata>
 <div id="passages"><div class="passage"><p id="line">The road is quiet.</p>
-<a href="#" id="next">Continue</a></div></div>
+</div></div>
+<div class="actionLink" id="next">Continue</div>
+<div id="skillTooltip" hidden>Skill description</div>
 <div id="saves-list"><div>My private save name</div></div>
 <script>
 const realFetch = window.fetch.bind(window);
@@ -136,6 +138,12 @@ class LauncherChecks(unittest.TestCase):
                         ))
                         self.assertIs(evaluate(source), True)
                         wait_until("window.__vnRevivalTranslator?.gameId === 'love-and-corruption'")
+                        self.assertEqual(evaluate("""
+                            VNRevivalGameAdapter.classifyNode(document.querySelector('#next').firstChild)
+                        """), "control")
+                        self.assertEqual(evaluate("""
+                            VNRevivalGameAdapter.classifyNode(document.querySelector('#skillTooltip').firstChild)
+                        """), "tooltip")
                         evaluate(source)
                         self.assertEqual(evaluate(
                             "document.querySelectorAll('#vnrevival-translator-love-and-corruption').length"), 1)
@@ -156,6 +164,7 @@ class LauncherChecks(unittest.TestCase):
                             })()
                         """)
                         wait_until("document.querySelector('#line').textContent === 'ru: The road is quiet.'")
+                        wait_until("document.querySelector('#next').textContent === 'ru: Continue'")
                         self.assertFalse(evaluate("requests.some(r => r.text.includes('private save'))"))
                         evaluate("document.querySelector('#next').click()")
                         wait_until("document.querySelector('#line').textContent === 'ru: A new scene appears.'")

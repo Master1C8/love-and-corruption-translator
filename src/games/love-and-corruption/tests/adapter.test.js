@@ -15,6 +15,8 @@ test("SugarCube passage choices are controls while surrounding dialogue is story
   assert.equal(adapter.contractVersion, 2);
   assert.equal(story, "#passages .passage");
   assert.match(control, /\ba\b/);
+  assert.ok(control.split(",").includes(".actionLink"));
+  assert.deepEqual(tooltip.split(",").slice(1), ["#skillTooltip", "#inventoryTooltip", "#storageTooltip"]);
   assert.equal(adapter.classifyNode(nodeIn(story, control)), "control");
   assert.equal(adapter.classifyNode(nodeIn(story)), "story");
   assert.equal(adapter.classifyNode(nodeIn(story, tooltip)), "tooltip");
@@ -22,7 +24,7 @@ test("SugarCube passage choices are controls while surrounding dialogue is story
 });
 
 test("unrendered passages, save metadata and editable fields are excluded", () => {
-  for (const selector of ["tw-storydata", "#saves-list", "#saveDescContainer"]) {
+  for (const selector of ["tw-storydata", "#init-screen", "#saves-list", "#saveDescContainer"]) {
     assert.ok(adapter.privateSelectors.includes(selector));
   }
   assert.ok(adapter.privateSelectors.includes("[contenteditable]:not([contenteditable='false'])"));
