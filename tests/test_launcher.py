@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+import http.client
+import json
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RESOURCES = ROOT / ".build" / "resources"
+sys.path.insert(0, str(RESOURCES))
+
+import launch
+from local_service import BridgeError, LocalServiceBridge
+
+
+FIXTURE = """<!doctype html><html><head><meta charset="utf-8">
+<title>Love and Corruption v0.4.15</title></head><body>
+<tw-storydata name="Love and Corruption" format="SugarCube"
+ ifid="FA801BD9-3F8E-4A97-8D2D-2CF9F6417EF0" hidden>Unrendered prose</tw-storydata>
+<div id="passages"><div class="passage"><p id="line">The road is quiet.</p>
+<a href="#" id="next">Continue</a></div></div>
+<div id="saves-list"><div>My private save name</div></div>
+<script>
+const realFetch = window.fetch.bind(window);
+let requests = [];
+window.fetch = (input, init) => {
+    const url = new URL(input);
+    if (url.hostname === "127.0.0.1") return realFetch(input, init);
+    if (url.hostname !== "translate.googleapis.com") return Promise.reject("unexpected provider");
+    const text = url.searchParams.get("q");
+    const lang = url.searchParams.get("tl");
+    requests.push({text, lang});
+    const response = new Response(JSON.stringify([[[lang + ": " + text]]]));
+    if (window.holdTranslation) return new Promise(resolve => window.completePending = () => resolve(response));
+    return Promise.resolve(response);
+};
+document.querySelector("#next").onclick = (event) => {
+    event.preventDefault();
+    const replacement = document.createElement("p");
+    replacement.id = "line";
+    replacement.textContent = "A new scene appears.";
+    document.querySelector("#line").replaceWith(replacement);
+};
+</script></body></html>"""
+
+
+class LauncherChecks(unittest.TestCase):
+    def test_game_identity_and_unmodified_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "Game file.html"
+            page.write_text(FIXTURE, encoding="utf-8")
+            expected = page.read_bytes()
+            self.assertEqual(launch.validated_game(page), page.resolve())
+            self.assertEqual(page.read_bytes(), expected)
+            page.write_text(FIXTURE.replace(launch.GAME_IFID, "another-ifid"), encoding="utf-8")
+            with self.assertRaisesRegex(launch.LaunchError, "SugarCube game"):
+                launch.validated_game(page)
+
+    def test_cdp_selects_the_exact_file(self):
+        url = "file:///tmp/Love%20and%20Corruption/index.html"
+        other_target = {"type": "page", "url": url.replace("/tmp/", "/other/"), "id": "OTHER"}
+        target = {"type": "page", "url": url + "#passage", "id": "GAME"}
+        self.assertIs(launch.matching_target([other_target, target], url), target)
+        self.assertIsNone(launch.matching_target([other_target], url))
+
+    def test_astra_rejected_before_provider_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = launch.LauncherBridge(Path(tmp))
+            args = ["es", "Spanish", "A test.", "openai/GPT-6.2-ASTRA", "custom", "", None, None]
+            with patch.object(LocalServiceBridge, "_translate", return_value={"translatedText": "ok"}) as upstream:
+                with self.assertRaises(BridgeError) as caught:
+                    bridge._translate(*args)
+                self.assertEqual(caught.exception.code, "openai_model_unavailable")
+                upstream.assert_not_called()
+                args[3] = "gpt-6.2-sol"
+                self.assertEqual(bridge._translate(*args), {"translatedText": "ok"})
+                upstream.assert_called_once_with(*args)
+
+    def test_browser_attachment_provider_stub_reload_and_helper_shutdown(self):
+        try:
+            browser_path = launch.browser_executable()
+        except launch.LaunchError as error:
+            self.skipTest(str(error))
+        with tempfile.TemporaryDirectory(prefix="lac-launcher-test-") as tmp:
+            folder = Path(tmp)
+            game = folder / "Synthetic game.html"
+            game.write_text(FIXTURE, encoding="utf-8")
+            game_url = game.resolve().as_uri()
+            profile = folder / "profile"
+            browser = subprocess.Popen([
+                str(browser_path), "--headless", "--disable-background-networking",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                f"--user-data-dir={profile}", "--remote-debugging-address=127.0.0.1",
+                "--remote-debugging-port=0", "--no-first-run", "--disable-background-mode",
+                f"--app={game_url}",
+            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                port, target = launch.wait_for_target(browser, profile / "DevToolsActivePort", game_url)
+                token = secrets.token_hex(32)
+                with launch.helper(folder / "helper", token, port, game_url) as helper_port:
+                    bundle = (RESOURCES / "translator.bundle.js").read_text(encoding="utf-8")
+                    source = launch.injected_script(game_url, helper_port, token, bundle)
+                    with launch.devtools_connection(port, target) as connection:
+                        sequence = iter(range(1, 500))
+
+                        def command(method, **params):
+                            return launch.devtools_command(connection, next(sequence), method, params)
+
+                        def evaluate(expression):
+                            return command("Runtime.evaluate", expression=expression, returnByValue=True,
+                                           awaitPromise=True).get("result", {}).get("value")
+
+                        def wait_until(expression):
+                            deadline = time.monotonic() + 8
+                            while time.monotonic() < deadline:
+                                try:
+                                    if evaluate(expression):
+                                        return
+                                except launch.LaunchError:
+                                    pass
+                                time.sleep(0.15)
+                            self.fail(f"Browser condition failed: {expression}")
+
+                        command("Page.enable")
+                        command("Page.addScriptToEvaluateOnNewDocument", source=(
+                            "window.fixtureInjectionStarted = true; "
+                            "window.addEventListener('error', e => window.fixtureInjectionError = e.message);\n" + source
+                        ))
+                        self.assertIs(evaluate(source), True)
+                        wait_until("window.__vnRevivalTranslator?.gameId === 'love-and-corruption'")
+                        evaluate(source)
+                        self.assertEqual(evaluate(
+                            "document.querySelectorAll('#vnrevival-translator-love-and-corruption').length"), 1)
+                        self.assertTrue(evaluate("!window.__vnRevivalLocalBridge"))
+                        self.assertEqual(evaluate(
+                            f"fetch('http://127.0.0.1:{helper_port}/v1/health').then(r => r.status)"), 401)
+                        headers = json.dumps({"X-VNRevival-Token": token})
+                        self.assertEqual(evaluate(
+                            f"fetch('http://127.0.0.1:{helper_port}/v1/health', "
+                            f"{{headers:{headers}}}).then(r => r.status)"), 200)
+                        self.assertEqual(evaluate("requests.length"), 0)
+                        evaluate("""
+                            (() => {
+                                const panel = document.querySelector('#vnrevival-translator-love-and-corruption');
+                                const language = panel.shadowRoot.querySelector('.language');
+                                language.value = 'ru';
+                                language.dispatchEvent(new Event('change'));
+                            })()
+                        """)
+                        wait_until("document.querySelector('#line').textContent === 'ru: The road is quiet.'")
+                        self.assertFalse(evaluate("requests.some(r => r.text.includes('private save'))"))
+                        evaluate("document.querySelector('#next').click()")
+                        wait_until("document.querySelector('#line').textContent === 'ru: A new scene appears.'")
+                        evaluate("window.__vnRevivalTranslator.showOriginal()")
+                        self.assertEqual(evaluate("document.querySelector('#line').textContent"), "A new scene appears.")
+                        self.assertEqual(evaluate("window.__vnRevivalTranslator.settings().language"), "ru")
+                        command("Page.reload")
+                        try:
+                            wait_until("window.__vnRevivalTranslator?.settings().language === 'ru'")
+                        except AssertionError:
+                            self.fail(str(evaluate("({url: location.href, started: window.fixtureInjectionStarted, "
+                                "error: window.fixtureInjectionError, "
+                                "loaded: !!window.__vnRevivalTranslator, "
+                                "language: window.__vnRevivalTranslator?.settings().language, "
+                                "readyState: document.readyState})")))
+                        self.assertEqual(evaluate("document.querySelector('#line').textContent"), "The road is quiet.")
+                        self.assertEqual(evaluate("requests.length"), 0)
+                        evaluate("""
+                            (() => {
+                                window.holdTranslation = true;
+                                const panel = document.querySelector('#vnrevival-translator-love-and-corruption');
+                                window.selectLanguage = value => {
+                                    const select = panel.shadowRoot.querySelector('.language');
+                                    select.value = value;
+                                    select.dispatchEvent(new Event('change'));
+                                };
+                                window.__vnRevivalTranslator.showTranslations();
+                                document.querySelector('#line').textContent = 'Waiting for a reply.';
+                                window.selectLanguage('es');
+                            })()
+                        """)
+                        wait_until("typeof window.completePending === 'function'")
+                        evaluate("window.selectLanguage('en'); window.completePending();")
+                        wait_until("window.__vnRevivalTranslator.settings().language === 'en'")
+                        time.sleep(0.4)
+                        self.assertEqual(evaluate("document.querySelector('#line').textContent"), "Waiting for a reply.")
+
+                    cdp = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                    try:
+                        cdp.request("GET", "/json/close/" + target["id"])
+                        self.assertEqual(cdp.getresponse().status, 200)
+                    finally:
+                        cdp.close()
+                    launch.wait_for_close(browser, port, target["id"])
+
+                with self.assertRaises(OSError):
+                    socket.create_connection(("127.0.0.1", helper_port), timeout=1)
+            finally:
+                launch.stop_browser(browser)

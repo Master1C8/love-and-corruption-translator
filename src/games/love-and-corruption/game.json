@@ -1,0 +1,11 @@
+{
+  "id": "love-and-corruption",
+  "title": "Love and Corruption",
+  "shortTitle": "Love and Corruption",
+  "siteSlug": "love-and-corruption",
+  "translatorName": "Love and Corruption Translator",
+  "sourceLanguage": "en",
+  "supportedVersions": ["0.4.15"],
+  "storageNamespace": "love-and-corruption-translator",
+  "cacheDatabase": "love-and-corruption-translator-cache"
+}

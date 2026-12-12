@@ -1,0 +1,14 @@
+{
+  "windows": {
+    "url": "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip",
+    "sha256": "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
+  },
+  "aarch64": {
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.11.18%2B20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "4b206adc9ae9d1e0cb8047e46321f441a1161f5aa894b9ec4a9aa2a48b7b120b"
+  },
+  "x86_64": {
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.11.18%2B20261211-x86_64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "e4d5c8d75b214febac5924dc5435dad1ec76026c0c7ce3d05615436a0a1c4386"
+  }
+}
