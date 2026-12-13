@@ -14,7 +14,9 @@ The translator opens the game in a separate browser profile and dismisses standa
 
 ## Build and verification
 
-On macOS with Python 3.9+ and MinGW-w64, run `python3 scripts/build.py`. The two ZIPs are written to `dist/`. The build checks the pinned [Python runtime](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211) archives against `scripts/runtime-lock.json`. The build contains no game assets and needs no translation credentials.
+On macOS with Python 3.9+ and MinGW-w64, run `python3 scripts/build.py`. The two ZIPs are written to `dist/`. The build checks the pinned [Python runtime](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211) archives against `scripts/runtime-lock.json`. The launcher ships the application icon and downloads the game at first launch. The build needs no translation credentials.
+
+The application icon uses the game's `assets/favicon.png` from v0.4.15 Public. The source PNG has SHA-256 `fdb4547536b64b9982fb7aaa61c12aeaaeec7c1e91588847dae565d166f0ab1f`. The launcher artwork fits that image on a transparent 1024 × 1024 canvas and preserves its proportions.
 
 ```sh
 node --test src/games/love-and-corruption/tests/adapter.test.js
