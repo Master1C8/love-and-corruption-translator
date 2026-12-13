@@ -16,7 +16,7 @@ Dialogue cards grow with their text, including right-to-left dialogue. Long scen
 
 The game's title screen and its main menu stay in English.
 
-Open **Text size** in the translator panel to adjust the Russian interface and Russian dialogue separately from 70% to 130% of the game's size. The defaults are 85% for the interface and 100% for dialogue and narration. Changes apply immediately and are saved in the launcher profile.
+Open **Text size** in the translator panel to adjust the interface and story text from 70% to 130% for the selected translation language. The launcher saves separate sizes for each language and applies changes immediately. The original English uses the game's own sizes.
 
 ## Build and verification
 

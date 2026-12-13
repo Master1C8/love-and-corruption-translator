@@ -323,7 +323,7 @@ class LauncherChecks(unittest.TestCase):
 
                         self.check_game_layout(command, evaluate, wait_until)
                         self.check_title_screen(evaluate, wait_until)
-                        self.check_russian_interface_fonts(command, evaluate, wait_until)
+                        self.check_per_language_font_sizes(command, evaluate, wait_until)
 
                     cdp = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                     try:
@@ -413,17 +413,38 @@ class LauncherChecks(unittest.TestCase):
         wait_until("document.querySelector('#first-scene')?.textContent === 'ru: The wagon leaves town.'")
         self.assertFalse(evaluate("requests.some(request => request.text.includes('Begin your adventure'))"))
 
-    def check_russian_interface_fonts(self, command, evaluate, wait_until):
+    def check_per_language_font_sizes(self, command, evaluate, wait_until):
+        def font_controls():
+            return evaluate("""
+                (() => {
+                    const panel = document.querySelector('#vnrevival-translator-love-and-corruption').shadowRoot;
+                    return [panel.querySelector('.lacFontSettings').hidden,
+                            panel.querySelector('#lac-interface-font-size').value,
+                            panel.querySelector('#lac-story-font-size').value];
+                })()
+            """)
+
+        def wait_for_controls_after_reload():
+            command("Page.reload")
+            wait_until("!document.querySelector('#font-button') && !!document.querySelector("
+                       "'#vnrevival-translator-love-and-corruption')?.shadowRoot.querySelector('.lacFontSettings')")
+
         command("Emulation.setDeviceMetricsOverride", width=1000, height=600,
                 deviceScaleFactor=1, mobile=False)
         evaluate("""
             (() => {
                 const panel = document.querySelector('#vnrevival-translator-love-and-corruption').shadowRoot;
                 panel.querySelector('.lacFontSettings summary').click();
-                window.setRussianFontSize = (group, value) => {
+                window.setGameFontSize = (group, value) => {
                     const select = panel.querySelector('#lac-' + group + '-font-size');
                     select.value = String(value);
                     select.dispatchEvent(new Event('change', {bubbles: true}));
+                };
+                window.selectFontLanguage = value => {
+                    const language = panel.querySelector('.language');
+                    language.value = value;
+                    language.dispatchEvent(new Event('change'));
+                    window.__vnRevivalTranslator.showTranslations();
                 };
                 document.querySelector('#passages .passage').innerHTML = `
                     <p id="font-prose" style="font-size:25px">The wagon leaves town.
@@ -447,14 +468,7 @@ class LauncherChecks(unittest.TestCase):
                 };
             })()
         """)
-        self.assertEqual(evaluate("""
-            (() => {
-                const panel = document.querySelector('#vnrevival-translator-love-and-corruption').shadowRoot;
-                return [panel.querySelector('.lacFontSettings').open,
-                        panel.querySelector('#lac-interface-font-size').value,
-                        panel.querySelector('#lac-story-font-size').value];
-            })()
-        """), [True, "85", "100"])
+        self.assertEqual(font_controls(), [False, "85", "100"])
         wait_until("['prose','inline','speaker','dialogue','button','toast','nested','tooltip'].every(id => "
                    "document.getElementById('font-' + id).dataset.vnrevivalLanguage === 'ru')")
         wait_until("fontProbe('button', 15.3)")
@@ -465,36 +479,54 @@ class LauncherChecks(unittest.TestCase):
         command("Emulation.setDeviceMetricsOverride", width=1000, height=720,
                 deviceScaleFactor=1, mobile=False)
         wait_until("fontProbe('button', 18.36)")
-        evaluate("setRussianFontSize('interface', 75); setRussianFontSize('story', 120)")
+        evaluate("setGameFontSize('interface', 75); setGameFontSize('story', 120)")
         wait_until("fontProbe('button', 16.2) && fontProbe('prose', 30)")
         self.assertTrue(evaluate("fontProbe('dialogue', 26.4) && fontProbe('inline', 30) && "
                                  "fontProbe('speaker', 18) && fontProbe('nested', 15)"))
-        evaluate("setRussianFontSize('interface', 100)")
+        evaluate("setGameFontSize('interface', 100)")
         wait_until("fontProbe('button', 21.6) && fontProbe('prose', 30)")
-        evaluate("setRussianFontSize('interface', 75)")
+        evaluate("setGameFontSize('interface', 75)")
         wait_until("fontProbe('button', 16.2)")
         evaluate("window.__vnRevivalTranslator.showOriginal()")
         wait_until("fontProbe('button', 21.6) && fontProbe('speaker', 24) && fontProbe('toast', 20) "
                    "&& fontProbe('dialogue', 22) && fontProbe('prose', 25)")
         self.assertEqual(evaluate("document.querySelector('#font-button').style.fontSize"), "3vh")
+        evaluate("selectFontLanguage('es')")
+        wait_until("document.querySelector('#font-button').dataset.vnrevivalLanguage === 'es'")
+        self.assertEqual(font_controls(), [False, "100", "100"])
+        self.assertTrue(evaluate("fontProbe('button', 21.6) && fontProbe('speaker', 24) && fontProbe('prose', 25)"))
+        evaluate("setGameFontSize('interface', 90); setGameFontSize('story', 110)")
+        wait_until("fontProbe('button', 19.44) && fontProbe('prose', 27.5)")
+
+        evaluate("selectFontLanguage('es-419')")
+        self.assertEqual(font_controls(), [False, "100", "100"])
+        evaluate("selectFontLanguage('ru')")
+        self.assertEqual(font_controls(), [False, "75", "120"])
+        wait_until("document.querySelector('#font-button').dataset.vnrevivalLanguage === 'ru' && "
+                   "fontProbe('button', 16.2) && fontProbe('prose', 30)")
+        evaluate("selectFontLanguage('en'); setGameFontSize('interface', 70)")
+        self.assertTrue(font_controls()[0])
+        wait_until("fontProbe('button', 21.6) && fontProbe('prose', 25)")
+        self.assertFalse(evaluate("'en' in JSON.parse(localStorage.getItem('love-and-corruption-translator.font-settings.v2'))"))
+
+        evaluate("selectFontLanguage('es')")
+        wait_for_controls_after_reload()
+        self.assertEqual(font_controls(), [False, "90", "110"])
         evaluate("""
             (() => {
-                const panel = document.querySelector('#vnrevival-translator-love-and-corruption');
-                const language = panel.shadowRoot.querySelector('.language');
-                language.value = 'es';
+                const panel = document.querySelector('#vnrevival-translator-love-and-corruption').shadowRoot;
+                const language = panel.querySelector('.language');
+                language.value = 'ru';
                 language.dispatchEvent(new Event('change'));
-                window.__vnRevivalTranslator.showTranslations();
             })()
         """)
-        wait_until("document.querySelector('#font-button').dataset.vnrevivalLanguage === 'es'")
-        self.assertTrue(evaluate("fontProbe('button', 21.6) && fontProbe('speaker', 24) && fontProbe('prose', 25)"))
+        self.assertEqual(font_controls(), [False, "75", "120"])
+        evaluate("""
+            localStorage.removeItem('love-and-corruption-translator.font-settings.v2');
+            localStorage.setItem('love-and-corruption-translator.font-settings.v1',
+                JSON.stringify({interface: 80, story: 115}));
+        """)
         command("Page.reload")
-        wait_until("!document.querySelector('#font-button') && !!document.querySelector("
-                   "'#vnrevival-translator-love-and-corruption')?.shadowRoot.querySelector('.lacFontSettings')")
-        self.assertEqual(evaluate("""
-            (() => {
-                const panel = document.querySelector('#vnrevival-translator-love-and-corruption').shadowRoot;
-                return [panel.querySelector('#lac-interface-font-size').value,
-                        panel.querySelector('#lac-story-font-size').value];
-            })()
-        """), ["75", "120"])
+        wait_until("document.querySelector('#vnrevival-translator-love-and-corruption')?.shadowRoot"
+                   ".querySelector('#lac-interface-font-size')?.value === '80'")
+        self.assertEqual(font_controls(), [False, "80", "115"])

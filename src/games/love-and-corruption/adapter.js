@@ -28,7 +28,7 @@
       if (element.closest(story)) return "story";
       return "ui";
     },
-    isRussianInterfaceElement(element) {
+    isInterfaceElement(element) {
       if (element.closest(tooltip)) return true;
       if (!element.closest(story)) return !element.matches("#story,#passages");
       if (element.closest(".charDialogue-Text")) return false;

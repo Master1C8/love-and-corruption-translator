@@ -7,24 +7,44 @@
   stylesheet.textContent = __GAME_LAYOUT_CSS__;
   document.head.append(stylesheet);
 
-  const russianText = '[data-vnrevival-language="ru"]';
-  const fontSizeMarker = "data-lac-scaled-russian-font";
-  const trackedText = `${russianText},[${fontSizeMarker}]`;
-  const fontSettingsKey = "love-and-corruption-translator.font-settings.v1";
+  const { sourceLanguage, storageNamespace } = window.VNRevivalGameConfig;
+  const targetLanguages = new Set(window.VNRevivalTranslatorLanguages.map(([code]) => code));
+  targetLanguages.delete(sourceLanguage);
+  const translatedText = "[data-vnrevival-language]";
+  const fontSizeMarker = "data-lac-scaled-font";
+  const trackedText = `${translatedText},[${fontSizeMarker}]`;
+  const fontSettingsKey = `${storageNamespace}.font-settings.v2`;
   const fontScaleOptions = Array.from({ length: 13 }, (_, index) => 70 + index * 5);
-  const fontSettings = { interface: 85, story: 100 };
-  try {
-    const saved = JSON.parse(localStorage.getItem(fontSettingsKey));
-    for (const group of Object.keys(fontSettings)) {
-      if (fontScaleOptions.includes(saved?.[group])) fontSettings[group] = saved[group];
+  const groups = ["interface", "story"];
+  const fontSettingsByLanguage = new Map();
+  const originalSizes = { interface: 100, story: 100 };
+  const russianDefaults = { interface: 85, story: 100 };
+  const defaultsFor = language => language === "ru" ? russianDefaults : originalSizes;
+  const sizesFor = language => fontSettingsByLanguage.get(language) || defaultsFor(language);
+
+  function readSettings(key) {
+    try {
+      return JSON.parse(localStorage.getItem(key));
+    } catch (_) {
+      return null;
     }
-  } catch (_) {
-    // Keep the defaults if saved settings are unavailable.
+  }
+
+  const savedByLanguage = readSettings(fontSettingsKey);
+  const legacyRussianSettings = readSettings(`${storageNamespace}.font-settings.v1`);
+  for (const language of targetLanguages) {
+    const saved = savedByLanguage?.[language] ?? (language === "ru" ? legacyRussianSettings : null);
+    if (!saved) continue;
+    const sizes = { ...defaultsFor(language) };
+    for (const group of groups) {
+      if (fontScaleOptions.includes(saved[group])) sizes[group] = saved[group];
+    }
+    fontSettingsByLanguage.set(language, sizes);
   }
   const resizedText = new Map();
   let fontFrame = 0;
 
-  function resizeRussianText() {
+  function resizeTranslatedText() {
     fontFrame = 0;
     for (const [element, { initial, priority, applied }] of resizedText) {
       const style = element.style;
@@ -36,16 +56,20 @@
       element.removeAttribute(fontSizeMarker);
     }
     resizedText.clear();
-    if (fontSettings.interface === 100 && fontSettings.story === 100) return;
+    const settings = window.__vnRevivalTranslator?.settings();
+    if (!settings || settings.mode === "source" || settings.language === sourceLanguage) return;
+    const sizes = sizesFor(settings.language);
+    if (sizes.interface === 100 && sizes.story === 100) return;
 
     // Measure the original sizes together so nested controls scale only once.
     const measurements = [];
     const adapter = window.VNRevivalGameAdapter;
-    for (const element of document.querySelectorAll(russianText)) {
-      const isInterface = adapter.isRussianInterfaceElement(element);
+    for (const element of document.querySelectorAll(translatedText)) {
+      if (element.dataset.vnrevivalLanguage !== settings.language) continue;
+      const isInterface = adapter.isInterfaceElement(element);
       if (!isInterface && !element.closest(adapter.categorySelectors.story)) continue;
-      const scale = fontSettings[isInterface ? "interface" : "story"];
-      if (scale === 100 && !element.parentElement?.closest(russianText)) continue;
+      const scale = sizes[isInterface ? "interface" : "story"];
+      if (scale === 100 && !element.parentElement?.closest(translatedText)) continue;
       const size = Number.parseFloat(getComputedStyle(element).fontSize);
       if (Number.isFinite(size)) measurements.push([element, size * scale / 100]);
     }
@@ -59,14 +83,15 @@
     }
   }
 
-  function scheduleRussianFontResize() {
-    if (!fontFrame) fontFrame = requestAnimationFrame(resizeRussianText);
+  function scheduleFontResize() {
+    if (!fontFrame) fontFrame = requestAnimationFrame(resizeTranslatedText);
   }
 
   function mountFontSettings() {
     const shadow = document.getElementById("vnrevival-translator-love-and-corruption")?.shadowRoot;
     const settingsPanel = shadow?.querySelector(".settings");
     if (!settingsPanel) return;
+    const languageSelect = shadow.querySelector(".language");
 
     const section = document.createElement("details");
     section.className = "lacFontSettings";
@@ -82,37 +107,42 @@
     settingsPanel.prepend(section);
 
     const labels = {
-      en: { section: "Text size", interface: "Russian interface", story: "Russian dialogue and narration" },
-      ru: { section: "Размер текста", interface: "Русский интерфейс", story: "Реплики и повествование" },
+      en: { section: "Text size", interface: "Game interface", story: "Dialogue and narration" },
+      ru: { section: "Размер текста", interface: "Интерфейс игры", story: "Реплики и повествование" },
     };
-    function setLabels() {
+    function syncControls() {
       const { language, translateInterface } = window.__vnRevivalTranslator.settings();
       const copy = labels[translateInterface && language === "ru" ? "ru" : "en"];
-      section.querySelector("summary").textContent = copy.section;
-      for (const group of Object.keys(fontSettings)) {
+      section.hidden = !targetLanguages.has(language);
+      const languageName = languageSelect.selectedOptions[0]?.textContent || language;
+      section.querySelector("summary").textContent = `${copy.section} · ${languageName}`;
+      for (const group of groups) {
         section.querySelector(`label[for="lac-${group}-font-size"]`).textContent = copy[group];
+        section.querySelector(`#lac-${group}-font-size`).value = String(sizesFor(language)[group]);
       }
+      scheduleFontResize();
     }
 
-    for (const group of Object.keys(fontSettings)) {
+    for (const group of groups) {
       const select = section.querySelector(`#lac-${group}-font-size`);
       for (const scale of fontScaleOptions) select.add(new Option(`${scale}%`, String(scale)));
-      select.value = String(fontSettings[group]);
       select.addEventListener("change", () => {
+        const { language } = window.__vnRevivalTranslator.settings();
         const scale = Number(select.value);
-        if (!fontScaleOptions.includes(scale)) return;
-        fontSettings[group] = scale;
+        if (!targetLanguages.has(language) || !fontScaleOptions.includes(scale)) return;
+        fontSettingsByLanguage.set(language, { ...sizesFor(language), [group]: scale });
         try {
-          localStorage.setItem(fontSettingsKey, JSON.stringify(fontSettings));
+          localStorage.setItem(fontSettingsKey, JSON.stringify(Object.fromEntries(fontSettingsByLanguage)));
         } catch (_) {
           // The chosen size still applies to this session.
         }
-        scheduleRussianFontResize();
+        scheduleFontResize();
       });
     }
-    shadow.querySelector(".language").addEventListener("change", setLabels);
-    shadow.querySelector(".interfaceTranslation").addEventListener("change", setLabels);
-    setLabels();
+    languageSelect.addEventListener("change", syncControls);
+    shadow.querySelector(".interfaceTranslation").addEventListener("change", syncControls);
+    new MutationObserver(syncControls).observe(languageSelect, { childList: true });
+    syncControls();
   }
 
   let menu = null;
@@ -143,15 +173,14 @@
     observeMenu();
     if (records.some(record => record.type === "attributes"
         ? record.oldValue !== record.target.getAttribute("data-vnrevival-language")
-          && (record.oldValue === "ru" || record.target.matches(russianText))
         : [...record.addedNodes, ...record.removedNodes].some(hasTrackedText))) {
-      scheduleRussianFontResize();
+      scheduleFontResize();
     }
   }).observe(document.body, {
     childList: true, subtree: true, attributes: true, attributeOldValue: true,
     attributeFilter: ["data-vnrevival-language"],
   });
-  window.addEventListener("resize", scheduleRussianFontResize);
+  window.addEventListener("resize", scheduleFontResize);
   observeMenu();
   queueMicrotask(mountFontSettings);
 })();
