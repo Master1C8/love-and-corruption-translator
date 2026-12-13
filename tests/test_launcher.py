@@ -99,14 +99,26 @@ class LauncherChecks(unittest.TestCase):
             with patch.object(game_download, "ARCHIVE_SIZE", archive.stat().st_size), patch.object(
                 game_download, "ARCHIVE_SHA256", digest
             ), patch.object(game_download, "build_opener") as opener, patch.object(
-                launch, "show_error"
-            ) as error_dialog, patch.object(launch, "choose_game_file", return_value=archive):
+                launch, "game_setup_action", side_effect=["page", "file"]
+            ) as setup, patch.object(launch, "open_public_page") as browser, patch.object(
+                launch, "choose_game_file", return_value=archive
+            ):
                 opener.return_value.open.side_effect = URLError("temporary failure")
                 entry = launch.selected_game(data, None)
             self.assertEqual(entry, game_download.installed_entry(data).resolve())
             self.assertEqual(entry.read_text(encoding="utf-8"), FIXTURE)
-            self.assertIn(launch.GAME_PAGE, error_dialog.call_args.args[0])
+            browser.assert_called_once_with(launch.GAME_PAGE)
+            self.assertIn("Could not download", setup.call_args_list[0].args[0])
+            self.assertIn("When the download finishes", setup.call_args_list[1].args[0])
             self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
+
+    def test_cancelling_manual_setup_keeps_the_browser_closed(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            launch, "game_setup_action", return_value=""
+        ), patch.object(launch, "open_public_page") as browser, patch.object(launch, "choose_game_file") as picker:
+            self.assertIsNone(launch.selected_game(Path(tmp), None, download_url=""))
+        browser.assert_not_called()
+        picker.assert_not_called()
 
     def test_archive_rejects_paths_outside_the_game(self):
         with tempfile.TemporaryDirectory() as tmp:

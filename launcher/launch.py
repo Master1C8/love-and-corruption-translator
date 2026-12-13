@@ -85,23 +85,87 @@ def user_data_dir() -> Path:
     return base / "VN Revival" / APP_NAME
 
 
+def windows_dialog(script: str, *, env=None) -> str:
+    powershell = Path(os.environ.get("SystemRoot", "C:/Windows")) / (
+        "System32/WindowsPowerShell/v1.0/powershell.exe"
+    )
+    result = subprocess.run(
+        [str(powershell), "-NoProfile", "-STA", "-Command", script],
+        capture_output=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW, env=env,
+    )
+    return result.stdout.decode("utf-8").rstrip("\r\n")
+
+
+def game_setup_action(message: str) -> str:
+    if sys.platform == "win32":
+        return windows_dialog(r"""
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Love and Corruption setup'
+$form.StartPosition = 'CenterScreen'
+$form.AutoSize = $true
+$form.AutoSizeMode = 'GrowAndShrink'
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+$form.MinimizeBox = $false
+$content = New-Object System.Windows.Forms.FlowLayoutPanel
+$content.AutoSize = $true
+$content.FlowDirection = 'TopDown'
+$content.WrapContents = $false
+$content.Padding = [System.Windows.Forms.Padding]::new(16)
+$body = New-Object System.Windows.Forms.Label
+$body.AutoSize = $true
+$body.MaximumSize = [System.Drawing.Size]::new(420, 0)
+$body.Text = $env:LAC_SETUP_MESSAGE
+$link = New-Object System.Windows.Forms.LinkLabel
+$link.AutoSize = $true
+$link.Text = 'Official game page on itch.io'
+$link.Add_LinkClicked({ $form.DialogResult = 'Retry' })
+$buttons = New-Object System.Windows.Forms.FlowLayoutPanel
+$buttons.AutoSize = $true
+$browse = New-Object System.Windows.Forms.Button
+$browse.AutoSize = $true
+$browse.Text = 'Choose file'
+$browse.DialogResult = 'OK'
+$cancel = New-Object System.Windows.Forms.Button
+$cancel.Text = 'Cancel'
+$cancel.DialogResult = 'Cancel'
+$buttons.Controls.AddRange(@($browse, $cancel))
+$content.Controls.AddRange(@($body, $link, $buttons))
+$form.Controls.Add($content)
+$form.AcceptButton = $browse
+$form.CancelButton = $cancel
+switch ($form.ShowDialog()) {
+    'Retry' { [Console]::Write('page') }
+    'OK'    { [Console]::Write('file') }
+}
+""", env={**os.environ, "LAC_SETUP_MESSAGE": message})
+    result = subprocess.run(
+        ["/usr/bin/osascript", "-e", "on run argv", "-e", '''
+try
+    set choice to button returned of (display dialog (item 1 of argv) with title "Love and Corruption setup" ¬
+        buttons {"Cancel", "Open itch.io", "Choose file"} default button "Choose file" cancel button "Cancel")
+    if choice is "Open itch.io" then return "page"
+    return "file"
+on error number -128
+    return ""
+end try
+''', "-e", "end run", message],
+        capture_output=True, check=True,
+    )
+    return result.stdout.decode("utf-8").rstrip("\r\n")
+
+
 def choose_game_file() -> Path | None:
     if sys.platform == "win32":
-        powershell = Path(os.environ.get("SystemRoot", "C:/Windows")) / (
-            "System32/WindowsPowerShell/v1.0/powershell.exe"
-        )
-        script = r"""
+        selected = windows_dialog(r"""
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.Windows.Forms
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
 $dialog.Title = 'Select the Love and Corruption Public ZIP or extracted HTML'
 $dialog.Filter = 'Public ZIP or game HTML (*.zip;*.html;*.htm)|*.zip;*.html;*.htm'
 if ($dialog.ShowDialog() -eq 'OK') { [Console]::Write($dialog.FileName) }
-"""
-        result = subprocess.run(
-            [str(powershell), "-NoProfile", "-STA", "-Command", script],
-            capture_output=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+""")
     else:
         result = subprocess.run(
             ["/usr/bin/osascript", "-e",
@@ -109,7 +173,7 @@ if ($dialog.ShowDialog() -eq 'OK') { [Console]::Write($dialog.FileName) }
              '\non error number -128\nreturn ""\nend try'],
             capture_output=True, check=True,
         )
-    selected = result.stdout.decode("utf-8").rstrip("\r\n")
+        selected = result.stdout.decode("utf-8").rstrip("\r\n")
     return Path(selected) if selected else None
 
 
@@ -175,15 +239,17 @@ def selected_game(data_dir: Path, requested: Path | None, download_url: str = OF
             pass
     if installed_entry(data_dir).is_file():
         return validated_game(installed_entry(data_dir))
+    instructions = "Download v0.4.15 Public from the official game page, then choose the ZIP or its extracted HTML file."
     if download_url:
         try:
             return install_game(data_dir, download_url, validated_game)
         except DownloadError as error:
-            show_error(f"{error}\n\nDownload the Public ZIP from {GAME_PAGE}, then select that ZIP or its extracted HTML file.")
-    candidate = choose_game_file()
-    if candidate is None:
-        return None
-    return open_game_file(data_dir, candidate)
+            instructions = f"{error}\n\n{instructions}"
+    while (action := game_setup_action(instructions)) == "page":
+        open_public_page(GAME_PAGE)
+        instructions = "When the download finishes, choose the ZIP or its extracted HTML file."
+    candidate = choose_game_file() if action == "file" else None
+    return open_game_file(data_dir, candidate) if candidate is not None else None
 
 
 def remember_game(data_dir: Path, game: Path) -> None:
