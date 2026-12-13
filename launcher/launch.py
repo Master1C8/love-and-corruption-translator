@@ -21,7 +21,7 @@ import time
 from urllib.parse import unquote, urlsplit
 import webbrowser
 
-from game_download import DownloadError, install_game, installed_entry
+from game_download import DownloadError, OFFICIAL_GAME_URL, install_game, installed_entry
 from local_service import (
     BridgeError, LocalServiceBridge, LocalServiceHTTPServer, LocalServiceRequestHandler,
     _receive_websocket_message, _send_websocket_frame,
@@ -94,8 +94,8 @@ def choose_game_file() -> Path | None:
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.Windows.Forms
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Title = 'Select the extracted Love and Corruption HTML file'
-$dialog.Filter = 'HTML game (*.html;*.htm)|*.html;*.htm'
+$dialog.Title = 'Select the Love and Corruption Public ZIP or extracted HTML'
+$dialog.Filter = 'Public ZIP or game HTML (*.zip;*.html;*.htm)|*.zip;*.html;*.htm'
 if ($dialog.ShowDialog() -eq 'OK') { [Console]::Write($dialog.FileName) }
 """
         result = subprocess.run(
@@ -105,7 +105,7 @@ if ($dialog.ShowDialog() -eq 'OK') { [Console]::Write($dialog.FileName) }
     else:
         result = subprocess.run(
             ["/usr/bin/osascript", "-e",
-             'try\nPOSIX path of (choose file with prompt "Select the extracted Love and Corruption HTML file")'
+             'try\nPOSIX path of (choose file with prompt "Select the Love and Corruption Public ZIP or extracted HTML")'
              '\non error number -128\nreturn ""\nend try'],
             capture_output=True, check=True,
         )
@@ -157,9 +157,15 @@ def launcher_lock(data_dir: Path):
         yield
 
 
-def selected_game(data_dir: Path, requested: Path | None, download_url: str = "") -> Path | None:
+def open_game_file(data_dir: Path, candidate: Path) -> Path:
+    if candidate.suffix.lower() == ".zip":
+        return install_game(data_dir, candidate.expanduser(), validated_game)
+    return validated_game(candidate)
+
+
+def selected_game(data_dir: Path, requested: Path | None, download_url: str = OFFICIAL_GAME_URL) -> Path | None:
     if requested is not None:
-        return validated_game(requested)
+        return open_game_file(data_dir, requested)
     stored = data_dir / "game-path.txt"
     reselect = data_dir / ".reselect-game-executable"
     if stored.is_file() and not reselect.exists():
@@ -167,14 +173,17 @@ def selected_game(data_dir: Path, requested: Path | None, download_url: str = ""
             return validated_game(Path(stored.read_text(encoding="utf-8")))
         except (OSError, ValueError, LaunchError):
             pass
-    if download_url:
-        return install_game(data_dir, download_url, validated_game)
     if installed_entry(data_dir).is_file():
         return validated_game(installed_entry(data_dir))
+    if download_url:
+        try:
+            return install_game(data_dir, download_url, validated_game)
+        except DownloadError as error:
+            show_error(f"{error}\n\nDownload the Public ZIP from {GAME_PAGE}, then select that ZIP or its extracted HTML file.")
     candidate = choose_game_file()
     if candidate is None:
         return None
-    return validated_game(candidate)
+    return open_game_file(data_dir, candidate)
 
 
 def remember_game(data_dir: Path, game: Path) -> None:
@@ -436,15 +445,14 @@ def show_error(message: str):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=APP_NAME)
-    parser.add_argument("--game", type=Path, help="path to the extracted Love and Corruption HTML entry point")
+    parser.add_argument("--game", type=Path, help="path to the official Public ZIP or the extracted game HTML")
     parser.add_argument("--game-url", help="direct HTTPS URL for the verified v0.4.15 Public ZIP")
     parser.add_argument("--language", help="initial target language on a new browser profile")
     args = parser.parse_args()
     try:
         data_dir = user_data_dir()
         with launcher_lock(data_dir):
-            distribution = json.loads((RESOURCES / "distribution.json").read_text(encoding="utf-8"))
-            game = selected_game(data_dir, args.game, args.game_url or distribution["gameUrl"])
+            game = selected_game(data_dir, args.game, args.game_url or OFFICIAL_GAME_URL)
             if game is not None:
                 launch(game, data_dir, args.language)
     except (DownloadError, LaunchError) as error:

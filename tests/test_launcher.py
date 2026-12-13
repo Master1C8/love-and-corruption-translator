@@ -15,6 +15,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
+from urllib.error import URLError
 from zipfile import ZipFile
 
 
@@ -70,21 +71,42 @@ class LauncherChecks(unittest.TestCase):
                 package.writestr(f"{game_download.ARCHIVE_ROOT}/{game_download.GAME_FILE}", FIXTURE)
                 package.writestr(f"{game_download.ARCHIVE_ROOT}/assets/icon.txt", "Game asset")
             content = archive.getvalue()
-            url = "https://example.test/game.zip"
             with patch.object(game_download, "ARCHIVE_SIZE", len(content)), patch.object(
                 game_download, "build_opener"
             ) as opener:
                 opener.return_value.open.side_effect = lambda *args, **kwargs: io.BytesIO(content)
                 with self.assertRaisesRegex(game_download.DownloadError, "does not match"):
-                    launch.selected_game(data, None, url)
+                    game_download.install_game(data, game_download.OFFICIAL_GAME_URL, launch.validated_game)
                 self.assertFalse(game_download.installed_entry(data).parent.exists())
                 with patch.object(game_download, "ARCHIVE_SHA256", hashlib.sha256(content).hexdigest()):
-                    entry = launch.selected_game(data, None, url)
+                    entry = launch.selected_game(data, None)
                     self.assertEqual(entry, game_download.installed_entry(data).resolve())
                     self.assertEqual((entry.parent / "assets/icon.txt").read_text(), "Game asset")
-                    self.assertEqual(launch.selected_game(data, None, url), entry)
+                    self.assertEqual(launch.selected_game(data, None), entry)
                     self.assertEqual(opener.return_value.open.call_count, 2)
+                    request = opener.return_value.open.call_args.args[0]
+                    self.assertEqual(request.full_url, game_download.OFFICIAL_GAME_URL)
+                    self.assertEqual(request.host, "drive.usercontent.google.com")
                 self.assertEqual(list((data / "games").glob(".install-*")), [])
+
+    def test_falls_back_to_verified_local_zip_when_the_official_download_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            archive = data / "Official ZIP.zip"
+            with ZipFile(archive, "w") as package:
+                package.writestr(f"{game_download.ARCHIVE_ROOT}/{game_download.GAME_FILE}", FIXTURE)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            with patch.object(game_download, "ARCHIVE_SIZE", archive.stat().st_size), patch.object(
+                game_download, "ARCHIVE_SHA256", digest
+            ), patch.object(game_download, "build_opener") as opener, patch.object(
+                launch, "show_error"
+            ) as error_dialog, patch.object(launch, "choose_game_file", return_value=archive):
+                opener.return_value.open.side_effect = URLError("temporary failure")
+                entry = launch.selected_game(data, None)
+            self.assertEqual(entry, game_download.installed_entry(data).resolve())
+            self.assertEqual(entry.read_text(encoding="utf-8"), FIXTURE)
+            self.assertIn(launch.GAME_PAGE, error_dialog.call_args.args[0])
+            self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
 
     def test_archive_rejects_paths_outside_the_game(self):
         with tempfile.TemporaryDirectory() as tmp:

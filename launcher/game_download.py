@@ -1,7 +1,8 @@
-"""Install the pinned public game archive in the launcher's data directory."""
+"""Install Airell's pinned public game archive in the launcher's data directory."""
 from __future__ import annotations
 
 import hashlib
+from http.client import HTTPException
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
@@ -14,8 +15,12 @@ from zipfile import BadZipFile, ZipFile
 
 ARCHIVE_ROOT = "LoveAndCorruption - v0.4.15 Public"
 GAME_FILE = "LoveAndCorruption.html"
-ARCHIVE_SIZE = 587_534_629
-ARCHIVE_SHA256 = "19e8b03e3f7fd07c64e93676129319e7d3b82b8c3f55be7cfd74e5c97ee2b823"
+OFFICIAL_GAME_URL = (
+    "https://drive.usercontent.google.com/download"
+    "?id=15TZaCK-7lC--cD3YygqXXuP387EIisGZ&export=download&confirm=t&authuser=0"
+)
+ARCHIVE_SIZE = 587_551_253
+ARCHIVE_SHA256 = "9d72dd794fb1b4bbb406aa2aaedee0ef035b137fcc7b7cff79fceb90a8352bed"
 BLOCK_SIZE = 1024 * 1024
 
 
@@ -37,23 +42,28 @@ class HTTPSRedirectHandler(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def download_archive(url: str, destination: Path) -> None:
-    request = Request(https_url(url), headers={"User-Agent": "LoveAndCorruptionTranslator"})
+def copy_verified_archive(source, destination: Path) -> None:
     digest = hashlib.sha256()
     size = 0
+    with destination.open("xb") as output:
+        while block := source.read(BLOCK_SIZE):
+            size += len(block)
+            if size > ARCHIVE_SIZE:
+                raise DownloadError("The game archive exceeded its expected size.")
+            digest.update(block)
+            output.write(block)
+    if size != ARCHIVE_SIZE or digest.hexdigest() != ARCHIVE_SHA256:
+        raise DownloadError("The file does not match Airell's v0.4.15 Public archive on itch.io.")
+
+
+def download_archive(url: str, destination: Path) -> None:
+    request = Request(https_url(url), headers={"User-Agent": "LoveAndCorruptionTranslator"})
     opener = build_opener(HTTPSRedirectHandler())
     try:
-        with opener.open(request, timeout=30) as response, destination.open("xb") as output:
-            while block := response.read(BLOCK_SIZE):
-                size += len(block)
-                if size > ARCHIVE_SIZE:
-                    raise DownloadError("The game download exceeded its expected size.")
-                digest.update(block)
-                output.write(block)
-    except (URLError, TimeoutError) as error:
-        raise DownloadError("Could not download Love and Corruption from the game server.") from error
-    if size != ARCHIVE_SIZE or digest.hexdigest() != ARCHIVE_SHA256:
-        raise DownloadError("The download does not match the verified v0.4.15 Public archive.")
+        with opener.open(request, timeout=30) as response:
+            copy_verified_archive(response, destination)
+    except (URLError, TimeoutError, HTTPException) as error:
+        raise DownloadError("Could not download Love and Corruption from Airell's public download link.") from error
 
 
 def extract_archive(archive: Path, staging: Path) -> None:
@@ -90,7 +100,7 @@ def installed_entry(data_dir: Path) -> Path:
     return data_dir / "games" / ARCHIVE_ROOT / GAME_FILE
 
 
-def install_game(data_dir: Path, url: str, validate) -> Path:
+def install_game(data_dir: Path, source: str | Path, validate) -> Path:
     entry = installed_entry(data_dir)
     if entry.parent.exists():
         return validate(entry)
@@ -99,10 +109,14 @@ def install_game(data_dir: Path, url: str, validate) -> Path:
         with tempfile.TemporaryDirectory(prefix=".install-", dir=entry.parent.parent) as directory:
             staging = Path(directory)
             archive = staging / "game.zip"
-            download_archive(url, archive)
+            if isinstance(source, Path):
+                with source.open("rb") as local_archive:
+                    copy_verified_archive(local_archive, archive)
+            else:
+                download_archive(source, archive)
             extract_archive(archive, staging)
             validate(staging / ARCHIVE_ROOT / GAME_FILE)
             (staging / ARCHIVE_ROOT).rename(entry.parent)
     except (BadZipFile, OSError) as error:
-        raise DownloadError("Could not install the game. Check the download connection and available disk space.") from error
+        raise DownloadError("Could not install the game. Check that the archive is readable and that there is enough disk space.") from error
     return validate(entry)
