@@ -34,7 +34,7 @@
         button{font:inherit;cursor:pointer}
         button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         input[type="checkbox"]{accent-color:var(--accent)}
-        .interfaceTranslationToggle{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;cursor:pointer}
+        .interfaceTranslationToggle:not([hidden]){display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;cursor:pointer}
         .interfaceTranslationToggle input{margin:0}
         .primary,.secondary,.danger{border:1px solid transparent;border-radius:6px;padding:6px 8px;color:var(--text);background:var(--surface)}
         .primary{background:var(--accent);color:var(--onAccent);font-weight:600}

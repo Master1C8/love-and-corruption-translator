@@ -18,10 +18,8 @@
   for (let scale = 50; scale <= 130; scale += 5) fontScaleOptions.push(scale);
   const groups = ["interface", "story"];
   const fontSettingsByLanguage = new Map();
-  const originalSizes = { interface: 100, story: 100 };
-  const russianDefaults = { interface: 85, story: 100 };
-  const defaultsFor = language => language === "ru" ? russianDefaults : originalSizes;
-  const sizesFor = language => fontSettingsByLanguage.get(language) || defaultsFor(language);
+  const defaultSizes = { interface: 85, story: 100 };
+  const sizesFor = language => fontSettingsByLanguage.get(language) || defaultSizes;
 
   function readSettings(key) {
     try {
@@ -32,11 +30,12 @@
   }
 
   const savedByLanguage = readSettings(fontSettingsKey);
-  const legacyRussianSettings = readSettings(`${storageNamespace}.font-settings.v1`);
+  // Version 1 only stored Russian preferences.
+  const legacySettings = { ru: readSettings(`${storageNamespace}.font-settings.v1`) };
   for (const language of targetLanguages) {
-    const saved = savedByLanguage?.[language] ?? (language === "ru" ? legacyRussianSettings : null);
+    const saved = savedByLanguage?.[language] ?? legacySettings[language];
     if (!saved) continue;
-    const sizes = { ...defaultsFor(language) };
+    const sizes = { ...defaultSizes };
     for (const group of groups) {
       if (fontScaleOptions.includes(saved[group])) sizes[group] = saved[group];
     }
@@ -110,9 +109,9 @@
     const section = document.createElement("details");
     section.className = "lacFontSettings";
     section.innerHTML = `<summary></summary>
-      <label class="title" for="lac-interface-font-size"></label>
+      <label class="title" for="lac-interface-font-size">Game interface</label>
       <select id="lac-interface-font-size"></select>
-      <label class="title" for="lac-story-font-size"></label>
+      <label class="title" for="lac-story-font-size">Dialogue and narration</label>
       <select id="lac-story-font-size"></select>`;
     const style = document.createElement("style");
     style.textContent = `.lacFontSettings { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
@@ -120,18 +119,12 @@
     shadow.append(style);
     settingsPanel.prepend(section);
 
-    const labels = {
-      en: { section: "Text size", interface: "Game interface", story: "Dialogue and narration" },
-      ru: { section: "Размер текста", interface: "Интерфейс игры", story: "Реплики и повествование" },
-    };
     function syncControls() {
-      const { language, translateInterface } = window.__vnRevivalTranslator.settings();
-      const copy = labels[translateInterface && language === "ru" ? "ru" : "en"];
+      const { language } = window.__vnRevivalTranslator.settings();
       section.hidden = !targetLanguages.has(language);
       const languageName = languageSelect.selectedOptions[0]?.textContent || language;
-      section.querySelector("summary").textContent = `${copy.section} · ${languageName}`;
+      section.querySelector("summary").textContent = `Text size · ${languageName}`;
       for (const group of groups) {
-        section.querySelector(`label[for="lac-${group}-font-size"]`).textContent = copy[group];
         section.querySelector(`#lac-${group}-font-size`).value = String(sizesFor(language)[group]);
       }
       scheduleFontResize();
@@ -155,7 +148,6 @@
       });
     }
     languageSelect.addEventListener("change", syncControls);
-    shadow.querySelector(".interfaceTranslation").addEventListener("change", syncControls);
     new MutationObserver(syncControls).observe(languageSelect, { childList: true });
     syncControls();
   }

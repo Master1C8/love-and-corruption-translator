@@ -6,7 +6,7 @@ Desktop launcher for real-time translation of **Love and Corruption v0.4.15**, a
 
 1. Install Google Chrome or Microsoft Edge. Extract the matching translator ZIP and open **Love and Corruption Translator**.
 2. The first launch downloads the 588 MB v0.4.15 Public ZIP from the same Google Drive file linked on [Airell's itch.io page](https://airell.itch.io/love-and-corruption). The launcher checks the ZIP's SHA-256 before installing it locally. Leave about 1.3 GB of free disk space during setup. If the automatic download is unavailable, the setup dialog can open the official itch.io page. Use **Choose file** to select the Public ZIP or its extracted `LoveAndCorruption.html`. Subsequent launches reuse the installed game.
-3. The panel downloads the selected language's VN Revival glossary and starts real-time translation as scenes appear. It uses a supported non-English browser language on first launch and falls back to Russian. Change the target in the panel. English restores the source text. If the glossary is unavailable, use **Retry failed** after the connection is restored.
+3. The panel downloads the selected language's VN Revival glossary and starts real-time translation as scenes appear. It uses a supported non-English browser language on first launch, with English as the fallback. Change the target in the English-language panel. If the glossary is unavailable, use **Retry failed** after the connection is restored.
 
 Windows uses an x64 launcher and Python runtime. Windows on Arm requires x64 emulation. The macOS app bundles separate Apple Silicon and Intel Python runtimes and is ad hoc signed. The Windows executable is unsigned.
 
@@ -18,7 +18,7 @@ The launcher embeds a four-glyph font for the navigation arrows. To regenerate i
 
 The game's main menu, its tabs, and dialogs opened from it stay in English for every translation language.
 
-Open **Text size** in the translator panel to adjust the interface and story text from 50% to 130% for the selected translation language. The launcher saves separate sizes for each language and applies changes immediately. The original English uses the game's own sizes.
+Open **Text size** in the translator panel to adjust the interface and story text from 50% to 130% for the selected translation language. Each translation starts at 85% for game controls and 100% for story text. The launcher saves separate sizes for each language and applies changes immediately. The original English uses the game's own sizes.
 
 ## Build and verification
 

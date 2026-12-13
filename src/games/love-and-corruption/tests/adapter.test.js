@@ -36,9 +36,14 @@ test("the adapter reports a version only when present in the game title", () => 
   assert.equal(adapter.getGameVersion({ document: { title: "Another Game v0.4.15" } }), "");
 });
 
-test("the standalone Russian family name uses the approved spelling", () => {
-  assert.equal(adapter.correctTranslation("Silversword", "Сильверсворд", "ru"), "Серебряный Меч");
-  assert.equal(adapter.correctTranslation("Silversword", "Silversword", "es"), "Silversword");
-  assert.equal(adapter.correctTranslation("I am a Silversword.", "Я из семьи Серебряного Меча.", "ru"),
-    "Я из семьи Серебряного Меча.");
+test("the standalone family name uses the selected language's glossary when available", () => {
+  const lookup = (source, language) => {
+    assert.equal(source, "Silversword");
+    return { ru: "Серебряный Меч", zh: "银剑" }[language] || "";
+  };
+  assert.equal(adapter.correctTranslation("Silversword", "Сильверсворд", "ru", "google", lookup), "Серебряный Меч");
+  assert.equal(adapter.correctTranslation("Silversword", "银刃", "zh", "openai-compatible", lookup), "银剑");
+  assert.equal(adapter.correctTranslation("Silversword", "Silversword", "es", "google", lookup), "Silversword");
+  assert.equal(adapter.correctTranslation("I am a Silversword.", "Soy de la familia Silversword.", "es", "google", lookup),
+    "Soy de la familia Silversword.");
 });

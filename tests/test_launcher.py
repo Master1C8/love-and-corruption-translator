@@ -210,10 +210,11 @@ class LauncherChecks(unittest.TestCase):
             self.assertIn("/games/love-and-corruption/glossary?", url)
             glossary_requested.set()
             self.assertTrue(glossary_ready.wait(12))
-            payload = {"total": 3, "entries": [
+            payload = {"total": 4, "entries": [
                 {"id": "1", "term": "road", "translation": {"term": "дорога"}},
                 {"id": "2", "term": "new scene", "translation": {"term": "новая сцена"}},
                 {"id": "3", "term": "Kristan", "translation": {"term": "Кристан"}},
+                {"id": "4", "term": "Silversword", "translation": {"term": "Серебряный Меч"}},
             ]}
             response = io.BytesIO(json.dumps(payload).encode())
             response.geturl = lambda: url
@@ -569,6 +570,17 @@ class LauncherChecks(unittest.TestCase):
             })()
         """)
         self.assertEqual(font_controls(), [False, "85", "100"])
+        self.assertTrue(evaluate("""
+            (() => {
+                const panel = document.querySelector('#vnrevival-translator-love-and-corruption').shadowRoot;
+                const toggle = panel.querySelector('.interfaceTranslation');
+                toggle.checked = true;
+                toggle.dispatchEvent(new Event('change'));
+                return panel.querySelector('.lacFontSettings summary').textContent.startsWith('Text size')
+                    && getComputedStyle(toggle.closest('label')).display === 'none'
+                    && panel.querySelector('.quickLanguageLabel').textContent === 'Language';
+            })()
+        """))
         wait_until("['prose','inline','speaker','dialogue','button','toast','nested','tooltip'].every(id => "
                    "document.getElementById('font-' + id).dataset.vnrevivalLanguage === 'ru')")
         wait_until("fontProbe('button', 15.3)")
@@ -593,13 +605,13 @@ class LauncherChecks(unittest.TestCase):
         self.assertEqual(evaluate("document.querySelector('#font-button').style.fontSize"), "3vh")
         evaluate("selectFontLanguage('es')")
         wait_until("document.querySelector('#font-button').dataset.vnrevivalLanguage === 'es'")
-        self.assertEqual(font_controls(), [False, "100", "100"])
-        self.assertTrue(evaluate("fontProbe('button', 21.6) && fontProbe('speaker', 24) && fontProbe('prose', 25)"))
+        self.assertEqual(font_controls(), [False, "85", "100"])
+        wait_until("fontProbe('button', 18.36) && fontProbe('speaker', 20.4) && fontProbe('prose', 25)")
         evaluate("setGameFontSize('interface', 50); setGameFontSize('story', 50)")
         wait_until("fontProbe('button', 10.8) && fontProbe('prose', 12.5)")
 
         evaluate("selectFontLanguage('es-419')")
-        self.assertEqual(font_controls(), [False, "100", "100"])
+        self.assertEqual(font_controls(), [False, "85", "100"])
         evaluate("selectFontLanguage('ru')")
         self.assertEqual(font_controls(), [False, "75", "120"])
         wait_until("document.querySelector('#font-button').dataset.vnrevivalLanguage === 'ru' && "

@@ -300,6 +300,10 @@
     return siteTranslationConfigs.get(language) || null;
   }
 
+  function siteGlossaryTerm(source, language) {
+    return siteTranslationConfig(language)?.googleTerms?.terms.get(core.normalizeText(source).toLowerCase()) || "";
+  }
+
   function glossaryMappingKey(line) {
     if (!/^[^=\n]+=[^=\n]+$/.test(line)) return "";
     const source = line.split("=")[0].trim();
@@ -1122,7 +1126,7 @@
       context.deferred.push([node, source, translation, language, provider, context, dependencySource]);
       return;
     }
-    translation = adapter.correctTranslation?.(source, translation, language, provider) ?? translation;
+    translation = adapter.correctTranslation?.(source, translation, language, provider, siteGlossaryTerm) ?? translation;
     applied.set(node, { source, translation, language, provider, dependencySource });
     appliedNodes.add(node);
     if (settings.mode === "translated") {
@@ -1922,6 +1926,7 @@
   providerSelect.value = settings.provider;
   populateLanguageOptions(settings.provider, settings.language);
   interfaceTranslationCheckbox.checked = settings.translateInterface;
+  if (game.localizeTranslatorPanel === false) interfaceTranslationCheckbox.closest("label").hidden = true;
   autoCheckbox.checked = settings.autoTranslate;
   syncTranslateTrigger();
   updateCollapsedState();
@@ -1932,14 +1937,16 @@
     host.style.right = "auto";
   }
 
+  function panelLocale() {
+    return game.localizeTranslatorPanel !== false && settings.translateInterface && INTERFACE_PRESETS[settings.language]
+      ? settings.language : "en";
+  }
   function interfacePreset() {
-    if (!settings.translateInterface) return INTERFACE_PRESETS.en;
-    return INTERFACE_PRESETS[settings.language] || INTERFACE_PRESETS.en;
+    return INTERFACE_PRESETS[panelLocale()];
   }
   function applyInterfacePreset() {
     const text = interfacePreset();
-    const presetLocale = settings.translateInterface && INTERFACE_PRESETS[settings.language]
-      ? settings.language : "en";
+    const presetLocale = panelLocale();
     panel.lang = presetLocale;
     panel.dir = ["ar", "fa", "he"].includes(presetLocale) ? "rtl" : "ltr";
     shadow.querySelector(".quickLanguageLabel").textContent = text.language;
@@ -2631,8 +2638,7 @@
     showOriginal,
     showTranslations,
     cacheStats,
-    siteGlossaryTerm: (source, language) =>
-      siteTranslationConfig(language)?.googleTerms?.terms.get(core.normalizeText(source).toLowerCase()) || "",
+    siteGlossaryTerm,
     settings: () => Object.assign({}, settings)
   };
   if (legacyCompatibility.coreGlobal) window[legacyCompatibility.coreGlobal] = core;
