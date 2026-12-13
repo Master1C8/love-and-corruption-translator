@@ -14,7 +14,8 @@
   const fontSizeMarker = "data-lac-scaled-font";
   const trackedText = `${translatedText},[${fontSizeMarker}]`;
   const fontSettingsKey = `${storageNamespace}.font-settings.v2`;
-  const fontScaleOptions = Array.from({ length: 13 }, (_, index) => 70 + index * 5);
+  const fontScaleOptions = [];
+  for (let scale = 50; scale <= 130; scale += 5) fontScaleOptions.push(scale);
   const groups = ["interface", "story"];
   const fontSettingsByLanguage = new Map();
   const originalSizes = { interface: 100, story: 100 };

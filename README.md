@@ -16,7 +16,7 @@ Dialogue cards grow with their text, including right-to-left dialogue. Long scen
 
 The game's title screen and its main menu stay in English.
 
-Open **Text size** in the translator panel to adjust the interface and story text from 70% to 130% for the selected translation language. The launcher saves separate sizes for each language and applies changes immediately. The original English uses the game's own sizes.
+Open **Text size** in the translator panel to adjust the interface and story text from 50% to 130% for the selected translation language. The launcher saves separate sizes for each language and applies changes immediately. The original English uses the game's own sizes.
 
 ## Build and verification
 

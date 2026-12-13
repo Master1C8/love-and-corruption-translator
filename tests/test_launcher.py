@@ -495,8 +495,8 @@ class LauncherChecks(unittest.TestCase):
         wait_until("document.querySelector('#font-button').dataset.vnrevivalLanguage === 'es'")
         self.assertEqual(font_controls(), [False, "100", "100"])
         self.assertTrue(evaluate("fontProbe('button', 21.6) && fontProbe('speaker', 24) && fontProbe('prose', 25)"))
-        evaluate("setGameFontSize('interface', 90); setGameFontSize('story', 110)")
-        wait_until("fontProbe('button', 19.44) && fontProbe('prose', 27.5)")
+        evaluate("setGameFontSize('interface', 50); setGameFontSize('story', 50)")
+        wait_until("fontProbe('button', 10.8) && fontProbe('prose', 12.5)")
 
         evaluate("selectFontLanguage('es-419')")
         self.assertEqual(font_controls(), [False, "100", "100"])
@@ -504,14 +504,14 @@ class LauncherChecks(unittest.TestCase):
         self.assertEqual(font_controls(), [False, "75", "120"])
         wait_until("document.querySelector('#font-button').dataset.vnrevivalLanguage === 'ru' && "
                    "fontProbe('button', 16.2) && fontProbe('prose', 30)")
-        evaluate("selectFontLanguage('en'); setGameFontSize('interface', 70)")
+        evaluate("selectFontLanguage('en'); setGameFontSize('interface', 50)")
         self.assertTrue(font_controls()[0])
         wait_until("fontProbe('button', 21.6) && fontProbe('prose', 25)")
         self.assertFalse(evaluate("'en' in JSON.parse(localStorage.getItem('love-and-corruption-translator.font-settings.v2'))"))
 
         evaluate("selectFontLanguage('es')")
         wait_for_controls_after_reload()
-        self.assertEqual(font_controls(), [False, "90", "110"])
+        self.assertEqual(font_controls(), [False, "50", "50"])
         evaluate("""
             (() => {
                 const panel = document.querySelector('#vnrevival-translator-love-and-corruption').shadowRoot;
