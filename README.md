@@ -16,6 +16,8 @@ Dialogue cards grow with their text, including right-to-left dialogue. Long scen
 
 The game's title screen and its main menu stay in English.
 
+Russian interface labels use a font size 15% smaller than the game's original interface size. Narrative text and dialogue retain their full size.
+
 ## Build and verification
 
 On macOS with Python 3.9+ and MinGW-w64, run `python3 scripts/build.py` from a clean checkout of the source pushed to `origin/main`. The two ZIPs are written to `dist/` with a release provenance manifest. The build checks the pinned [Python runtime](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211) archives against `scripts/runtime-lock.json`. The launcher ships the application icon and downloads the game at first launch. The build needs no translation credentials.

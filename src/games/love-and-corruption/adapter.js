@@ -4,6 +4,9 @@
   const story = "#passages .passage";
   const control = "a,button,[role='link'],[role='button'],select,.actionLink";
   const tooltip = "[role='tooltip'],#skillTooltip,#inventoryTooltip,#storageTooltip";
+  const storyText = ".charDialogue-Text,p,li,blockquote,dt,dd";
+  const storyControls = "button,[role='button'],select,.actionLink,.charDialogue-Name";
+  const storyLabels = "a,[role='link'],h1,h2,h3,h4,h5,h6";
   const privateSelectors = Object.freeze([
     "tw-storydata", "#init-screen", "#saves-list", "#saveDescContainer",
     "#passages .passage[data-passage='Start']",
@@ -24,6 +27,13 @@
       if (element.closest(control)) return "control";
       if (element.closest(story)) return "story";
       return "ui";
+    },
+    isRussianInterfaceElement(element) {
+      if (element.closest(tooltip)) return true;
+      if (!element.closest(story)) return !element.matches("#story,#passages");
+      if (element.closest(".charDialogue-Text")) return false;
+      if (element.closest(storyControls)) return true;
+      return !element.closest(storyText) && Boolean(element.closest(storyLabels));
     },
     getGameVersion(gameWindow) {
       const title = gameWindow?.document?.title || "";

@@ -323,6 +323,7 @@ class LauncherChecks(unittest.TestCase):
 
                         self.check_game_layout(command, evaluate, wait_until)
                         self.check_title_screen(evaluate, wait_until)
+                        self.check_russian_interface_fonts(command, evaluate, wait_until)
 
                     cdp = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                     try:
@@ -411,3 +412,55 @@ class LauncherChecks(unittest.TestCase):
         evaluate("document.querySelector('#start-button').click()")
         wait_until("document.querySelector('#first-scene')?.textContent === 'ru: The wagon leaves town.'")
         self.assertFalse(evaluate("requests.some(request => request.text.includes('Begin your adventure'))"))
+
+    def check_russian_interface_fonts(self, command, evaluate, wait_until):
+        command("Emulation.setDeviceMetricsOverride", width=1000, height=600,
+                deviceScaleFactor=1, mobile=False)
+        evaluate("""
+            (() => {
+                document.querySelector('#passages .passage').innerHTML = `
+                    <p id="font-prose" style="font-size:25px">The wagon leaves town.
+                      <a id="font-inline" href="#origin">The northern road</a></p>
+                    <div class="charDialogue">
+                      <div class="charDialogue-Name" id="font-speaker" style="font-size:24px">The village guide</div>
+                      <div class="charDialogue-Text" id="font-dialogue" style="font-size:22px">The trail is clear.</div>
+                    </div>
+                    <button id="font-button" style="font-size:3vh !important">Continue the journey</button>`;
+                document.body.insertAdjacentHTML('beforeend', `
+                    <div id="font-toast" style="position:fixed;top:45vh;right:0;font-size:20px">
+                      Supplies are ready.
+                      <span id="font-nested" style="display:block">Your pack is full.</span>
+                    </div>
+                    <div id="font-tooltip" role="tooltip" style="position:fixed;top:55vh;right:0;font-size:20px">
+                      Opens the local map.
+                    </div>`);
+                window.fontProbe = (id, expected) => {
+                    const value = parseFloat(getComputedStyle(document.getElementById('font-' + id)).fontSize);
+                    return Math.abs(value - expected) < .05;
+                };
+            })()
+        """)
+        wait_until("['prose','inline','speaker','dialogue','button','toast','nested','tooltip'].every(id => "
+                   "document.getElementById('font-' + id).dataset.vnrevivalLanguage === 'ru')")
+        wait_until("fontProbe('button', 15.3)")
+        self.assertTrue(evaluate("fontProbe('speaker', 20.4) && fontProbe('toast', 17) && "
+                                 "fontProbe('nested', 17) && fontProbe('tooltip', 17)"))
+        self.assertTrue(evaluate("fontProbe('prose', 25) && fontProbe('inline', 25) && fontProbe('dialogue', 22)"))
+
+        command("Emulation.setDeviceMetricsOverride", width=1000, height=720,
+                deviceScaleFactor=1, mobile=False)
+        wait_until("fontProbe('button', 18.36)")
+        evaluate("window.__vnRevivalTranslator.showOriginal()")
+        wait_until("fontProbe('button', 21.6) && fontProbe('speaker', 24) && fontProbe('toast', 20)")
+        self.assertEqual(evaluate("document.querySelector('#font-button').style.fontSize"), "3vh")
+        evaluate("""
+            (() => {
+                const panel = document.querySelector('#vnrevival-translator-love-and-corruption');
+                const language = panel.shadowRoot.querySelector('.language');
+                language.value = 'es';
+                language.dispatchEvent(new Event('change'));
+                window.__vnRevivalTranslator.showTranslations();
+            })()
+        """)
+        wait_until("document.querySelector('#font-button').dataset.vnrevivalLanguage === 'es'")
+        self.assertTrue(evaluate("fontProbe('button', 21.6) && fontProbe('speaker', 24) && fontProbe('prose', 25)"))
