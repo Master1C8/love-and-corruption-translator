@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Iterator
 from contextlib import contextmanager
 import hashlib
 from html.parser import HTMLParser
 import http.client
+from itertools import count
 import json
 import os
 from pathlib import Path
@@ -327,7 +329,37 @@ def injected_script(game_url: str, helper_port: int, token: str, bundle: str, la
     )
 
 
-def wait_for_close(browser: subprocess.Popen, port: int, target_id: str):
+def dismiss_extra_blank_windows(connection: socket.socket, request_ids: Iterator[int], targets: list, game_id: str):
+    pages = [
+        target for target in targets
+        if isinstance(target, dict) and target.get("type") == "page" and isinstance(target.get("id"), str)
+    ]
+    blank_ids = {
+        target["id"] for target in pages
+        if target["id"] != game_id
+        and target.get("url") == "chrome://newtab/" and not target.get("openerId")
+    }
+    if not blank_ids:
+        return
+
+    # Work only in the launcher's private browser. A blank tab inside another
+    # window is harmless, and any window with real content should stay open.
+    windows = {}
+    for page in pages:
+        target_id = page["id"]
+        info = devtools_command(connection, next(request_ids), "Browser.getWindowForTarget", {"targetId": target_id})
+        windows.setdefault(info["windowId"], []).append(target_id)
+    for tabs in windows.values():
+        if len(tabs) == 1 and tabs[0] in blank_ids:
+            target_id = tabs[0]
+            info = devtools_command(connection, next(request_ids), "Target.getTargetInfo", {"targetId": target_id})
+            target = info["targetInfo"]
+            if target.get("url") == "chrome://newtab/" and not target.get("openerId"):
+                devtools_command(connection, next(request_ids), "Target.closeTarget", {"targetId": target_id})
+
+
+def wait_for_close(browser: subprocess.Popen, port: int, target_id: str, connection: socket.socket | None = None):
+    request_ids = count(4)
     while browser.poll() is None:
         try:
             targets = page_targets(port)
@@ -336,6 +368,12 @@ def wait_for_close(browser: subprocess.Popen, port: int, target_id: str):
             return
         if not any(isinstance(page, dict) and page.get("id") == target_id for page in targets):
             return
+        if connection is not None:
+            try:
+                dismiss_extra_blank_windows(connection, request_ids, targets, target_id)
+            except (BridgeError, LaunchError, OSError, ValueError):
+                # A window can close itself while the browser is reporting its targets.
+                pass
         time.sleep(0.4)
 
 
@@ -379,7 +417,7 @@ def launch(game: Path, data_dir: Path, language: str | None = None):
                 if evaluation.get("result", {}).get("value") is not True:
                     raise LaunchError("The browser left the selected game before the panel could attach.")
                 remember_game(data_dir, game)
-                wait_for_close(browser, port, target["id"])
+                wait_for_close(browser, port, target["id"], connection)
     finally:
         stop_browser(browser)
 

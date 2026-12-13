@@ -10,7 +10,7 @@ Desktop launcher for real-time translation of **Love and Corruption v0.4.15**, a
 
 Windows uses an x64 launcher and Python runtime. Windows on Arm requires x64 emulation. The macOS app bundles separate Apple Silicon and Intel Python runtimes and is ad hoc signed. The Windows executable is unsigned.
 
-The translator opens a separate browser profile. To carry existing saves across, export a save from the game in your usual browser, then import it in the translator's game window. Existing launcher profiles keep using their saved game path when it still works. To launch an extracted copy manually, pass `--game` and the path to its HTML file. Closing the game ends the local helper.
+The translator opens the game in a separate browser profile and dismisses standalone blank Chrome windows in that profile. To carry existing saves across, export a save from the game in your usual browser, then import it in the translator's game window. Existing launcher profiles keep using their saved game path when it still works. To launch an extracted copy manually, pass `--game` and the path to its HTML file. Closing the game ends the local helper.
 
 ## Build and verification
 

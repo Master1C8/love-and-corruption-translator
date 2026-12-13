@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import io
+from itertools import count
 import json
 from pathlib import Path
 import secrets
@@ -112,6 +113,37 @@ class LauncherChecks(unittest.TestCase):
         target = {"type": "page", "url": url + "#passage", "id": "GAME"}
         self.assertIs(launch.matching_target([other_target, target], url), target)
         self.assertIsNone(launch.matching_target([other_target], url))
+
+    def test_dismisses_only_a_standalone_blank_chrome_window(self):
+        pages = [
+            {"type": "page", "id": name, "url": url}
+            for name, url in [
+                ("game", "file:///game.html"),
+                ("extra", "chrome://newtab/"),
+                ("tab", "chrome://newtab/"),
+                ("site", "https://example.test/"),
+                ("navigating", "chrome://newtab/"),
+                ("opened-by-game", "chrome://newtab/"),
+            ]
+        ]
+        pages[-1]["openerId"] = "game"
+        windows = {"game": 1, "extra": 2, "tab": 3, "site": 3, "navigating": 4, "opened-by-game": 5}
+        closed = []
+
+        def command(connection, request_id, method, params):
+            target = params["targetId"]
+            if method == "Browser.getWindowForTarget":
+                return {"windowId": windows[target]}
+            if method == "Target.getTargetInfo":
+                url = "https://example.test/" if target == "navigating" else "chrome://newtab/"
+                return {"targetInfo": {"url": url}}
+            self.assertEqual(method, "Target.closeTarget")
+            closed.append(target)
+            return {"success": True}
+
+        with patch.object(launch, "devtools_command", side_effect=command):
+            launch.dismiss_extra_blank_windows(None, count(), pages, "game")
+        self.assertEqual(closed, ["extra"])
 
     def test_astra_rejected_before_provider_call(self):
         with tempfile.TemporaryDirectory() as tmp:
