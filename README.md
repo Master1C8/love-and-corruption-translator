@@ -14,6 +14,8 @@ The translator opens the game in a separate browser profile and dismisses standa
 
 Dialogue cards grow with their text, including right-to-left dialogue. Long scenes and battle introductions scroll above the shortcut grid. Long shortcut labels wrap, and the grid scrolls when it reaches its height limit.
 
+The launcher embeds a four-glyph font for the navigation arrows. To regenerate it, run `python3 scripts/build-navigation-font.py` with FontTools 4.58.5 installed.
+
 The game's title screen and its main menu stay in English.
 
 Open **Text size** in the translator panel to adjust the interface and story text from 50% to 130% for the selected translation language. The launcher saves separate sizes for each language and applies changes immediately. The original English uses the game's own sizes.

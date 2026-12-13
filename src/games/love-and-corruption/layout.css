@@ -79,7 +79,15 @@
   scrollbar-width: thin;
 }
 
+/* Supply the map arrows locally on systems whose fonts lack these four glyphs. */
+@font-face {
+  font-family: "LAC Navigation Arrows";
+  src: url("data:font/ttf;base64,__NAVIGATION_ARROW_FONT__") format("truetype");
+  unicode-range: U+1F878-1F87B;
+}
+
 #actionMenu > .actionLink {
+  font-family: "LAC Navigation Arrows", Arial, Helvetica, sans-serif;
   position: relative;
   box-sizing: border-box;
   align-self: stretch;

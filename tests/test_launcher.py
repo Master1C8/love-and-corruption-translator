@@ -47,7 +47,12 @@ window.fetch = (input, init) => {
     const text = url.searchParams.get("q");
     const lang = url.searchParams.get("tl");
     requests.push({text, lang});
-    const result = text.includes("A VRTM") ? "Rewritten marker" : lang + ": " + text;
+    const names = { "zh-CN": ["西", "北", "东", "南"],
+                    ar: ["غرب", "شمال", "شرق", "جنوب"] }[lang];
+    const arrow = Array.from(text)[0];
+    const direction = ["🡸", "🡹", "🡺", "🡻"].indexOf(arrow);
+    let result = text.includes("A VRTM") ? "Rewritten marker" : lang + ": " + text;
+    if (names && direction >= 0) result = arrow + " " + names[direction];
     const response = new Response(JSON.stringify([[[result]]]));
     if (window.holdTranslation) return new Promise(resolve => window.completePending = () => resolve(response));
     return Promise.resolve(response);
@@ -236,7 +241,7 @@ class LauncherChecks(unittest.TestCase):
                     bundle = (RESOURCES / "translator.bundle.js").read_text(encoding="utf-8")
                     source = launch.injected_script(game_url, helper_port, token, bundle, "ru")
                     with launch.devtools_connection(port, target) as connection:
-                        sequence = iter(range(1, 500))
+                        sequence = count(1)
 
                         def command(method, **params):
                             return launch.devtools_command(connection, next(sequence), method, params)
@@ -384,6 +389,7 @@ class LauncherChecks(unittest.TestCase):
             })()
         """), "button-2")
 
+        self.check_direction_arrow_fonts(command, evaluate, wait_until)
         evaluate("layoutFixture.replaceMenu(true)")
         wait_until("document.documentElement.style.getPropertyValue('--lac-action-menu-height') === '0px'")
         evaluate("layoutFixture.replaceMenu(false)")
@@ -391,6 +397,41 @@ class LauncherChecks(unittest.TestCase):
         self.assertLess(evaluate("layoutFixture.showBattle('BattleIntro')"), 720)
         self.assertTrue(evaluate("layoutFixture.inspect().clearsHud && layoutFixture.inspect().clearsMenu"))
         self.assertEqual(evaluate("layoutFixture.showBattle('BattlePlayerOptions')"), 720)
+
+    def check_direction_arrow_fonts(self, command, evaluate, wait_until):
+        command("DOM.enable")
+        command("CSS.enable")
+        document = command("DOM.getDocument")["root"]["nodeId"]
+        evaluate("""
+            window.selectDirectionLanguage = locale => {
+                const language = document.querySelector('#vnrevival-translator-love-and-corruption')
+                    .shadowRoot.querySelector('.language');
+                language.value = locale;
+                language.dispatchEvent(new Event('change'));
+            };
+        """)
+        for locale, labels in (
+            ("en", ["🡸 West", "🡹 North", "🡺 East", "🡻 South"]),
+            ("zh", ["🡸 西", "🡹 北", "🡺 东", "🡻 南"]),
+            ("ar", ["🡸 غرب", "🡹 شمال", "🡺 شرق", "🡻 جنوب"]),
+        ):
+            with self.subTest(direction_language=locale):
+                evaluate(f"selectDirectionLanguage({json.dumps(locale)})")
+                expected = json.dumps(labels)
+                wait_until(f"""{expected}.every((label, index) =>
+                    document.getElementById('button-' + (index + 2)).firstChild.nodeValue === label)
+                """)
+                evaluate("document.fonts.ready.then(() => true)")
+                for index in range(2, 6):
+                    node = command("DOM.querySelector", nodeId=document, selector=f"#button-{index}")["nodeId"]
+                    fonts = command("CSS.getPlatformFontsForNode", nodeId=node)["fonts"]
+                    self.assertEqual(
+                        [(font["familyName"], font["glyphCount"]) for font in fonts if font["isCustomFont"]],
+                        [("LAC Navigation Arrows", 1)],
+                    )
+                    self.assertTrue(any(not font["isCustomFont"] and font["glyphCount"] for font in fonts))
+        evaluate("selectDirectionLanguage('ru')")
+        wait_until("document.querySelector('#button-2').dataset.vnrevivalLanguage === 'ru'")
 
     def check_title_screen(self, evaluate, wait_until):
         self.assertIs(evaluate("""

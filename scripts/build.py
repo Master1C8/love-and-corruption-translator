@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -84,6 +85,8 @@ def bundle_assets(resources: Path):
         bundle = [config] + [path.read_text(encoding="utf-8") for path in sources]
     layout = (GAME / "layout.js").read_text(encoding="utf-8")
     layout_css = (GAME / "layout.css").read_text(encoding="utf-8")
+    arrows = base64.b64encode((ROOT / "assets" / "navigation-arrows.ttf").read_bytes()).decode("ascii")
+    layout_css = layout_css.replace("__NAVIGATION_ARROW_FONT__", arrows)
     bundle.append(layout.replace("__GAME_LAYOUT_CSS__", json.dumps(layout_css)))
     runtime = (BASE / "src" / "translator-runtime.js").read_text(encoding="utf-8")
     bundle.append(runtime.replace("__VERSION__", VERSION))

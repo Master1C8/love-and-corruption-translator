@@ -54,11 +54,12 @@
   const title = "Überprüfung der Ausrüstung und ihrer außergewöhnlichen Eigenschaften ";
   intro.textContent = title.repeat(5);
   dialogue.textContent = "أقرأ النص كاملاً وأراجع الأرقام 123 والخيارات المتاحة قبل متابعة الحديث. ".repeat(75);
+  const directions = ["🡸 West", "🡹 North", "🡺 East", "🡻 South"];
   for (let i = 1; i <= 15; i++) {
     const item = document.createElement("div");
     item.className = "actionLink";
     item.id = `button-${i}`;
-    item.textContent = i === 1 ? title.repeat(2) : "Continue";
+    item.textContent = i === 1 ? title.repeat(2) : directions[i - 2] || "Continue";
     const key = document.createElement("span");
     key.className = "actionMenuID";
     key.textContent = String(i);
