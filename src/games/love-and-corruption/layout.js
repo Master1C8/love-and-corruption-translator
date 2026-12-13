@@ -88,6 +88,19 @@
     if (!fontFrame) fontFrame = requestAnimationFrame(resizeTranslatedText);
   }
 
+  const nameField = "#introNaming > input.macro-textbox";
+  function displayDefaultPlayerName() {
+    const field = document.querySelector(nameField);
+    if (!field) return;
+    const translator = window.__vnRevivalTranslator;
+    const settings = translator?.settings();
+    const name = field.value === "Kristan" && settings?.mode === "translated"
+      && targetLanguages.has(settings.language)
+      ? translator.siteGlossaryTerm("Kristan", settings.language) : "";
+    if (name) field.parentElement.dataset.lacDefaultName = name;
+    else delete field.parentElement.dataset.lacDefaultName;
+  }
+
   function mountFontSettings() {
     const shadow = document.getElementById("vnrevival-translator-love-and-corruption")?.shadowRoot;
     const settingsPanel = shadow?.querySelector(".settings");
@@ -122,6 +135,7 @@
         section.querySelector(`#lac-${group}-font-size`).value = String(sizesFor(language)[group]);
       }
       scheduleFontResize();
+      displayDefaultPlayerName();
     }
 
     for (const group of groups) {
@@ -172,6 +186,7 @@
   // The game replaces the shortcut grid and can move existing translated controls.
   new MutationObserver(records => {
     observeMenu();
+    displayDefaultPlayerName();
     if (records.some(record => record.type === "attributes"
         ? record.oldValue !== record.target.getAttribute("data-vnrevival-language")
         : [...record.addedNodes, ...record.removedNodes].some(hasTrackedText))) {
@@ -182,6 +197,9 @@
     attributeFilter: ["data-vnrevival-language"],
   });
   window.addEventListener("resize", scheduleFontResize);
+  document.addEventListener("input", event => {
+    if (event.target instanceof Element && event.target.matches(nameField)) displayDefaultPlayerName();
+  });
   observeMenu();
   queueMicrotask(mountFontSettings);
 })();

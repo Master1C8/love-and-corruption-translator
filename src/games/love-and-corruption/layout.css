@@ -101,3 +101,34 @@
   left: auto;
   right: .35em;
 }
+
+/* Localize the displayed default without changing the editable game value. */
+#introNaming[data-lac-default-name] {
+  display: inline-grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: .18em;
+}
+
+#introNaming[data-lac-default-name] > .macro-textbox,
+#introNaming[data-lac-default-name]::before {
+  grid-area: 1 / 1;
+}
+
+#introNaming[data-lac-default-name]::before {
+  content: attr(data-lac-default-name);
+  justify-self: center;
+  pointer-events: none;
+  color: #8de6f9;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+#introNaming[data-lac-default-name] > .macro-textbox:not(:focus) {
+  color: transparent;
+  text-decoration-color: transparent;
+}
+
+#introNaming[data-lac-default-name]:focus-within::before {
+  visibility: hidden;
+}

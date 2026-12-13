@@ -2631,6 +2631,8 @@
     showOriginal,
     showTranslations,
     cacheStats,
+    siteGlossaryTerm: (source, language) =>
+      siteTranslationConfig(language)?.googleTerms?.terms.get(core.normalizeText(source).toLowerCase()) || "",
     settings: () => Object.assign({}, settings)
   };
   if (legacyCompatibility.coreGlobal) window[legacyCompatibility.coreGlobal] = core;

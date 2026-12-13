@@ -39,6 +39,9 @@
       const title = gameWindow?.document?.title || "";
       return /\bLove and Corruption\s+v(\d+\.\d+\.\d+)\b/i.exec(title)?.[1] || "";
     },
+    correctTranslation(source, translation, language) {
+      return source === "Silversword" && language === "ru" ? "Серебряный Меч" : translation;
+    },
     hasSourceText(value, core) {
       return core.hasEnglishText(value);
     }

@@ -205,9 +205,10 @@ class LauncherChecks(unittest.TestCase):
             self.assertIn("/games/love-and-corruption/glossary?", url)
             glossary_requested.set()
             self.assertTrue(glossary_ready.wait(12))
-            payload = {"total": 2, "entries": [
+            payload = {"total": 3, "entries": [
                 {"id": "1", "term": "road", "translation": {"term": "дорога"}},
                 {"id": "2", "term": "new scene", "translation": {"term": "новая сцена"}},
+                {"id": "3", "term": "Kristan", "translation": {"term": "Кристан"}},
             ]}
             response = io.BytesIO(json.dumps(payload).encode())
             response.geturl = lambda: url
@@ -323,6 +324,7 @@ class LauncherChecks(unittest.TestCase):
 
                         self.check_game_layout(command, evaluate, wait_until)
                         self.check_title_screen(evaluate, wait_until)
+                        self.check_character_name(evaluate, wait_until)
                         self.check_per_language_font_sizes(command, evaluate, wait_until)
 
                     cdp = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
@@ -412,6 +414,34 @@ class LauncherChecks(unittest.TestCase):
         evaluate("document.querySelector('#start-button').click()")
         wait_until("document.querySelector('#first-scene')?.textContent === 'ru: The wagon leaves town.'")
         self.assertFalse(evaluate("requests.some(request => request.text.includes('Begin your adventure'))"))
+
+    def check_character_name(self, evaluate, wait_until):
+        evaluate("""
+            document.querySelector('#passages .passage').innerHTML = `
+                <div id="introNamingContainer"><strong>Your name is</strong>
+                    <span id="introNaming"><input class="macro-textbox" value="Kristan">
+                    <strong id="surname">Silversword</strong></span>
+                </div>`;
+            window.nameField = document.querySelector('#introNaming > input');
+            window.typeName = value => {
+                nameField.value = value;
+                nameField.dispatchEvent(new Event('input', {bubbles: true}));
+            };
+        """)
+        wait_until("document.querySelector('#introNaming').dataset.lacDefaultName === 'Кристан' && "
+                   "document.querySelector('#surname').textContent === 'Серебряный Меч'")
+        self.assertEqual(evaluate("[nameField.value, nameField.defaultValue]"), ["Kristan", "Kristan"])
+        self.assertEqual(evaluate("getComputedStyle(nameField.parentElement, '::before').content"), '"Кристан"')
+        self.assertEqual(evaluate("nameField.focus(); getComputedStyle(nameField.parentElement, '::before').visibility"),
+                         "hidden")
+        evaluate("typeName('Mikhail'); nameField.blur();")
+        self.assertTrue(evaluate("nameField.value === 'Mikhail' && !nameField.parentElement.dataset.lacDefaultName"))
+        evaluate("typeName('Kristan'); window.__vnRevivalTranslator.showOriginal()")
+        wait_until("!nameField.parentElement.dataset.lacDefaultName && "
+                   "document.querySelector('#surname').textContent === 'Silversword'")
+        self.assertEqual(evaluate("nameField.value"), "Kristan")
+        evaluate("window.__vnRevivalTranslator.showTranslations()")
+        wait_until("nameField.parentElement.dataset.lacDefaultName === 'Кристан'")
 
     def check_per_language_font_sizes(self, command, evaluate, wait_until):
         def font_controls():

@@ -35,3 +35,10 @@ test("the adapter reports a version only when present in the game title", () => 
   assert.equal(adapter.getGameVersion({ document: { title: "Love and Corruption" } }), "");
   assert.equal(adapter.getGameVersion({ document: { title: "Another Game v0.4.15" } }), "");
 });
+
+test("the standalone Russian family name uses the approved spelling", () => {
+  assert.equal(adapter.correctTranslation("Silversword", "Сильверсворд", "ru"), "Серебряный Меч");
+  assert.equal(adapter.correctTranslation("Silversword", "Silversword", "es"), "Silversword");
+  assert.equal(adapter.correctTranslation("I am a Silversword.", "Я из семьи Серебряного Меча.", "ru"),
+    "Я из семьи Серебряного Меча.");
+});
