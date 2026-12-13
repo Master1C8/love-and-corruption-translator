@@ -337,6 +337,8 @@ class LauncherChecks(unittest.TestCase):
                 launch.stop_browser(browser)
 
     def check_game_layout(self, command, evaluate, wait_until):
+        command("Page.reload")
+        wait_until("window.__vnRevivalTranslator && document.querySelector('#line')?.textContent === 'The road is quiet.'")
         evaluate((ROOT / "tests" / "layout_fixture.js").read_text(encoding="utf-8"))
         command("Emulation.setDeviceMetricsOverride", width=1440, height=980,
                 deviceScaleFactor=1, mobile=False)
@@ -345,6 +347,18 @@ class LauncherChecks(unittest.TestCase):
         original = evaluate("layoutFixture.inspect()")
         for check in ("clearsMenu", "portraitClear", "dialogueFits", "shortcutFits"):
             self.assertFalse(original[check], f"The fixture did not reproduce {check} without the layout fix")
+        evaluate("""
+            (() => {
+                const panel = document.querySelector('#vnrevival-translator-love-and-corruption');
+                const language = panel.shadowRoot.querySelector('.language');
+                language.value = 'ru';
+                language.dispatchEvent(new Event('change'));
+                window.__vnRevivalTranslator.showTranslations();
+            })()
+        """)
+        wait_until("document.querySelector('#button-2').dataset.vnrevivalLanguage === 'ru'")
+        self.assertFalse(evaluate("layoutFixture.inspect().cellBordersClear"),
+                         "A translated button must reproduce the original grid overlap in this fixture")
         evaluate("layoutFixture.setStyleEnabled(true)")
 
         for width, height in ((1440, 980), (960, 640), (720, 560)):
@@ -355,6 +369,16 @@ class LauncherChecks(unittest.TestCase):
                 self.assertTrue(evaluate("Object.values(layoutFixture.inspect()).every(Boolean)"),
                                 evaluate("[layoutFixture.inspect(), layoutFixture.shortcutGeometry()]"))
                 self.assertTrue(evaluate("layoutFixture.lastLineReachable()"))
+        pointer = evaluate("layoutFixture.shortcutHoverPoint()")
+        command("Input.dispatchMouseEvent", type="mouseMoved", **pointer)
+        wait_until("document.querySelector('#button-2').matches(':hover')")
+        self.assertIn("inset", evaluate("getComputedStyle(document.querySelector('#button-2')).boxShadow"))
+        self.assertEqual(evaluate("""
+            (() => {
+                const { x, y } = layoutFixture.shortcutHoverPoint();
+                return document.elementFromPoint(x, y).closest('.actionLink').id;
+            })()
+        """), "button-2")
 
         evaluate("layoutFixture.replaceMenu(true)")
         wait_until("document.documentElement.style.getPropertyValue('--lac-action-menu-height') === '0px'")

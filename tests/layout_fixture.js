@@ -17,7 +17,9 @@
     .actionMenu { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
       display: grid; width: 67vw; height: 20vh;
       grid-template-columns: repeat(5, 13vw); grid-template-rows: repeat(5, 3vw); }
-    .actionLink { position: relative; max-height: 5vh; max-width: 28vh; padding-top: 2vh; }
+    .actionLink { position: relative; max-height: 5vh; max-width: 28vh; padding-top: 2vh;
+      border: 2px solid #595959; }
+    .actionLink:hover { box-shadow: .1vh .1vh .2vh #60c7ce; }
     .actionMenuID { position: absolute; top: 1vh; left: 11.7vw; }
     #test-hud, #test-toast { position: fixed; width: 18vw; top: 2vh; height: 20vh; }
     #test-hud { left: 1vw; } #test-toast { right: 2vw; }
@@ -55,6 +57,7 @@
   for (let i = 1; i <= 15; i++) {
     const item = document.createElement("div");
     item.className = "actionLink";
+    item.id = `button-${i}`;
     item.textContent = i === 1 ? title.repeat(2) : "Continue";
     const key = document.createElement("span");
     key.className = "actionMenuID";
@@ -72,6 +75,12 @@
     label.selectNodeContents(firstButton.firstChild);
     const labelRect = label.getBoundingClientRect();
     const button = firstButton.getBoundingClientRect();
+    const cells = Array.from(byId("actionMenu").children, item => item.getBoundingClientRect());
+    const cellBordersClear = cells.every((cell, index) => {
+      const nextColumn = index % 5 < 4 ? cells[index + 1] : null;
+      const nextRow = cells[index + 5];
+      return (!nextColumn || cell.right <= nextColumn.left) && (!nextRow || cell.bottom <= nextRow.top);
+    });
     return {
       clearsMenu: area.bottom <= menu.top,
       clearsHud: area.left >= byId("test-hud").getBoundingClientRect().right
@@ -81,11 +90,16 @@
       noTextFade: getComputedStyle(readingArea).maskImage === "none",
       dialogueFits: text.bottom <= card.getBoundingClientRect().bottom && dialogue.scrollHeight <= dialogue.clientHeight + 1,
       shortcutFits: labelRect.bottom <= button.bottom && labelRect.left >= button.left && labelRect.right <= button.right,
+      cellBordersClear,
     };
   }
 
   window.layoutFixture = {
     inspect,
+    shortcutHoverPoint() {
+      const button = byId("button-2").getBoundingClientRect();
+      return { x: (button.left + button.right) / 2, y: button.top + 6 };
+    },
     shortcutGeometry() {
       const menu = byId("actionMenu"), button = menu.firstElementChild;
       const range = document.createRange();
