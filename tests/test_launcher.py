@@ -321,6 +321,8 @@ class LauncherChecks(unittest.TestCase):
                         time.sleep(0.4)
                         self.assertEqual(evaluate("document.querySelector('#line').textContent"), "Waiting for a reply.")
 
+                        self.check_game_layout(command, evaluate, wait_until)
+
                     cdp = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                     try:
                         cdp.request("GET", "/json/close/" + target["id"])
@@ -333,3 +335,31 @@ class LauncherChecks(unittest.TestCase):
                     socket.create_connection(("127.0.0.1", helper_port), timeout=1)
             finally:
                 launch.stop_browser(browser)
+
+    def check_game_layout(self, command, evaluate, wait_until):
+        evaluate((ROOT / "tests" / "layout_fixture.js").read_text(encoding="utf-8"))
+        command("Emulation.setDeviceMetricsOverride", width=1440, height=980,
+                deviceScaleFactor=1, mobile=False)
+        wait_until("parseFloat(document.documentElement.style.getPropertyValue('--lac-action-menu-height')) > 0")
+        evaluate("layoutFixture.setStyleEnabled(false)")
+        original = evaluate("layoutFixture.inspect()")
+        for check in ("clearsMenu", "portraitClear", "dialogueFits", "shortcutFits"):
+            self.assertFalse(original[check], f"The fixture did not reproduce {check} without the layout fix")
+        evaluate("layoutFixture.setStyleEnabled(true)")
+
+        for width, height in ((1440, 980), (960, 640), (720, 560)):
+            with self.subTest(viewport=(width, height)):
+                command("Emulation.setDeviceMetricsOverride", width=width, height=height,
+                        deviceScaleFactor=1, mobile=False)
+                wait_until("layoutFixture.inspect().clearsMenu")
+                self.assertTrue(evaluate("Object.values(layoutFixture.inspect()).every(Boolean)"),
+                                evaluate("[layoutFixture.inspect(), layoutFixture.shortcutGeometry()]"))
+                self.assertTrue(evaluate("layoutFixture.lastLineReachable()"))
+
+        evaluate("layoutFixture.replaceMenu(true)")
+        wait_until("document.documentElement.style.getPropertyValue('--lac-action-menu-height') === '0px'")
+        evaluate("layoutFixture.replaceMenu(false)")
+        wait_until("parseFloat(document.documentElement.style.getPropertyValue('--lac-action-menu-height')) > 0")
+        self.assertLess(evaluate("layoutFixture.showBattle('BattleIntro')"), 720)
+        self.assertTrue(evaluate("layoutFixture.inspect().clearsHud && layoutFixture.inspect().clearsMenu"))
+        self.assertEqual(evaluate("layoutFixture.showBattle('BattlePlayerOptions')"), 720)

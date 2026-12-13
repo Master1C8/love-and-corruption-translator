@@ -1,0 +1,98 @@
+/* Reserve the side HUD columns and stop the scroll area above the shortcut grid. */
+#passages:not(.menuPassageProp-Battle, .menuPassageProp-Journal, .menuPassageProp-MainMenu)
+  > .passage:has(.charDialogue),
+#passages.menuPassageProp-Battle > .passage[data-passage="BattleIntro"] {
+  position: fixed;
+  inset: clamp(.5rem, 2vh, 1.25rem) 21vw calc(var(--lac-action-menu-height, 0px) + .5rem);
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: .35rem .65rem .75rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-y: contain;
+  overflow-wrap: anywhere;
+  mask-image: none;
+}
+
+/* Keep the portrait column on the same side when the text becomes RTL. */
+#passages .charDialogue {
+  direction: ltr;
+  display: grid;
+  grid-template-columns: clamp(2.75rem, 9.3vw, 9rem) minmax(0, 1fr);
+  grid-template-areas: "portrait name" "portrait text";
+  align-items: start;
+  gap: .2em .65em;
+  box-sizing: border-box;
+  left: auto;
+  width: 100%;
+  height: auto;
+  min-height: 17.5vh;
+  padding: .55em;
+}
+
+#passages .charDialogue-Bust {
+  grid-area: portrait;
+  left: auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+#passages .charDialogue-Name,
+#passages .charDialogue-Text {
+  position: static;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#passages .charDialogue-Name {
+  grid-area: name;
+  text-align: center;
+}
+
+#passages .charDialogue-Text-Align {
+  position: static;
+  width: auto;
+}
+
+#passages .charDialogue-Text {
+  grid-area: text;
+  padding: .3em .2em;
+  overflow: visible !important;
+}
+
+#actionMenu {
+  bottom: 0;
+  max-height: 32vh;
+  box-sizing: border-box;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: none;
+  grid-auto-rows: minmax(min-content, max-content);
+  gap: .15rem;
+  padding: .25rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#actionMenu > .actionLink {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 2.25rem;
+  max-width: none;
+  max-height: none;
+  padding: .4em 1.55em .4em .5em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#actionMenu .actionMenuID {
+  top: .25em;
+  left: auto;
+  right: .35em;
+}

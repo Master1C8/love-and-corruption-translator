@@ -12,6 +12,8 @@ Windows uses an x64 launcher and Python runtime. Windows on Arm requires x64 emu
 
 The translator opens the game in a separate browser profile and dismisses standalone blank Chrome windows in that profile. To carry existing saves across, export a save from the game in your usual browser, then import it in the translator's game window. Existing launcher profiles keep using their saved game path when it still works. To choose a download manually, pass `--game` and the path to the ZIP or its extracted HTML file. Closing the game ends the local helper.
 
+Dialogue cards grow with their text, including right-to-left dialogue. Long scenes and battle introductions scroll above the shortcut grid. Long shortcut labels wrap, and the grid scrolls when it reaches its height limit.
+
 ## Build and verification
 
 On macOS with Python 3.9+ and MinGW-w64, run `python3 scripts/build.py` from a clean checkout of the source pushed to `origin/main`. The two ZIPs are written to `dist/` with a release provenance manifest. The build checks the pinned [Python runtime](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211) archives against `scripts/runtime-lock.json`. The launcher ships the application icon and downloads the game at first launch. The build needs no translation credentials.

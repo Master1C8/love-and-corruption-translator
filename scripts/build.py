@@ -82,6 +82,9 @@ def bundle_assets(resources: Path):
             GAME / "adapter.js", BASE / "src" / "interface-presets.js", BASE / "src" / "panel-view.js",
         ]
         bundle = [config] + [path.read_text(encoding="utf-8") for path in sources]
+    layout = (GAME / "layout.js").read_text(encoding="utf-8")
+    layout_css = (GAME / "layout.css").read_text(encoding="utf-8")
+    bundle.append(layout.replace("__GAME_LAYOUT_CSS__", json.dumps(layout_css)))
     runtime = (BASE / "src" / "translator-runtime.js").read_text(encoding="utf-8")
     bundle.append(runtime.replace("__VERSION__", VERSION))
     (resources / "translator.bundle.js").write_text("\n;\n".join(bundle), encoding="utf-8")
