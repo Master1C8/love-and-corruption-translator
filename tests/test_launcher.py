@@ -322,6 +322,7 @@ class LauncherChecks(unittest.TestCase):
                         self.assertEqual(evaluate("document.querySelector('#line').textContent"), "Waiting for a reply.")
 
                         self.check_game_layout(command, evaluate, wait_until)
+                        self.check_title_screen(evaluate, wait_until)
 
                     cdp = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                     try:
@@ -387,3 +388,26 @@ class LauncherChecks(unittest.TestCase):
         self.assertLess(evaluate("layoutFixture.showBattle('BattleIntro')"), 720)
         self.assertTrue(evaluate("layoutFixture.inspect().clearsHud && layoutFixture.inspect().clearsMenu"))
         self.assertEqual(evaluate("layoutFixture.showBattle('BattlePlayerOptions')"), 720)
+
+    def check_title_screen(self, evaluate, wait_until):
+        self.assertIs(evaluate("""
+            (() => {
+                const passages = document.querySelector('#passages');
+                passages.className = '';
+                passages.innerHTML = `<div class="passage" data-passage="Start" id="passage-start">
+                    <button id="start-button">Begin your adventure</button></div>`;
+                document.querySelector('#start-button').addEventListener('click', () => {
+                    passages.innerHTML = `<div class="passage" data-passage="Intro_1">
+                        <p id="first-scene">The wagon leaves town.</p></div>`;
+                });
+                const title = document.querySelector('#passage-start');
+                return title.getBoundingClientRect().height > 0 && window.__vnRevivalTranslator.collectVisibleTextNodes({
+                    roots: [title], includeCompleted: true,
+                }).length === 0;
+            })()
+        """), True)
+        evaluate("window.__vnRevivalTranslator.translateScreen()")
+        self.assertEqual(evaluate("document.querySelector('#start-button').textContent"), "Begin your adventure")
+        evaluate("document.querySelector('#start-button').click()")
+        wait_until("document.querySelector('#first-scene')?.textContent === 'ru: The wagon leaves town.'")
+        self.assertFalse(evaluate("requests.some(request => request.text.includes('Begin your adventure'))"))

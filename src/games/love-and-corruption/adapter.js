@@ -6,6 +6,7 @@
   const tooltip = "[role='tooltip'],#skillTooltip,#inventoryTooltip,#storageTooltip";
   const privateSelectors = Object.freeze([
     "tw-storydata", "#init-screen", "#saves-list", "#saveDescContainer",
+    "#passages .passage[data-passage='Start']",
     "[contenteditable]:not([contenteditable='false'])"
   ]);
 

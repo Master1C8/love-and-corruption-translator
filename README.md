@@ -14,6 +14,8 @@ The translator opens the game in a separate browser profile and dismisses standa
 
 Dialogue cards grow with their text, including right-to-left dialogue. Long scenes and battle introductions scroll above the shortcut grid. Long shortcut labels wrap, and the grid scrolls when it reaches its height limit.
 
+The game's title screen and its main menu stay in English.
+
 ## Build and verification
 
 On macOS with Python 3.9+ and MinGW-w64, run `python3 scripts/build.py` from a clean checkout of the source pushed to `origin/main`. The two ZIPs are written to `dist/` with a release provenance manifest. The build checks the pinned [Python runtime](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211) archives against `scripts/runtime-lock.json`. The launcher ships the application icon and downloads the game at first launch. The build needs no translation credentials.

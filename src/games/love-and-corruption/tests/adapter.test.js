@@ -23,8 +23,8 @@ test("SugarCube passage choices are controls while surrounding dialogue is story
   assert.equal(adapter.classifyNode(nodeIn()), "ui");
 });
 
-test("unrendered passages, save metadata and editable fields are excluded", () => {
-  for (const selector of ["tw-storydata", "#init-screen", "#saves-list", "#saveDescContainer"]) {
+test("the title screen, unrendered passages, save metadata and editable fields are excluded", () => {
+  for (const selector of ["#passages .passage[data-passage='Start']", "tw-storydata", "#init-screen", "#saves-list", "#saveDescContainer"]) {
     assert.ok(adapter.privateSelectors.includes(selector));
   }
   assert.ok(adapter.privateSelectors.includes("[contenteditable]:not([contenteditable='false'])"));
