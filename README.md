@@ -16,7 +16,7 @@ Dialogue cards grow with their text, including right-to-left dialogue. Long scen
 
 The launcher embeds a four-glyph font for the navigation arrows. To regenerate it, run `python3 scripts/build-navigation-font.py` with FontTools 4.58.5 installed.
 
-The game's title screen and its main menu stay in English.
+The game's main menu, its tabs, and dialogs opened from it stay in English for every translation language.
 
 Open **Text size** in the translator panel to adjust the interface and story text from 50% to 130% for the selected translation language. The launcher saves separate sizes for each language and applies changes immediately. The original English uses the game's own sizes.
 

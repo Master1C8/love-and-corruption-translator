@@ -10,6 +10,8 @@
   const privateSelectors = Object.freeze([
     "tw-storydata", "#init-screen", "#saves-list", "#saveDescContainer",
     "#passages .passage[data-passage='Start']",
+    "#passages .passage[data-tags~='map:MainMenu']",
+    "body[data-tags~='map:MainMenu']",
     "[contenteditable]:not([contenteditable='false'])"
   ]);
 

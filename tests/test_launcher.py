@@ -328,7 +328,7 @@ class LauncherChecks(unittest.TestCase):
                         self.assertEqual(evaluate("document.querySelector('#line').textContent"), "Waiting for a reply.")
 
                         self.check_game_layout(command, evaluate, wait_until)
-                        self.check_title_screen(evaluate, wait_until)
+                        self.check_main_menu(evaluate, wait_until)
                         self.check_character_name(evaluate, wait_until)
                         self.check_per_language_font_sizes(command, evaluate, wait_until)
 
@@ -433,28 +433,57 @@ class LauncherChecks(unittest.TestCase):
         evaluate("selectDirectionLanguage('ru')")
         wait_until("document.querySelector('#button-2').dataset.vnrevivalLanguage === 'ru'")
 
-    def check_title_screen(self, evaluate, wait_until):
-        self.assertIs(evaluate("""
+    def check_main_menu(self, evaluate, wait_until):
+        evaluate("""
+            document.querySelector('#passages').className = 'menuPassageProp-MainMenu';
+            document.body.insertAdjacentHTML('beforeend',
+                '<div id="menu-dialog"><button>Confirm menu choice</button></div>');
+            window.openMenuFixture = passage => {
+                document.body.dataset.tags = 'map:MainMenu noSave nobr';
+                document.querySelector('#passages').innerHTML =
+                    `<div class="passage" data-passage="${passage}" data-tags="map:MainMenu noSave nobr">
+                        <button>Open ${passage} screen</button></div>`;
+            };
+            openMenuFixture('Start');
+        """)
+        self.assertEqual(evaluate("""
             (() => {
-                const passages = document.querySelector('#passages');
-                passages.className = '';
-                passages.innerHTML = `<div class="passage" data-passage="Start" id="passage-start">
-                    <button id="start-button">Begin your adventure</button></div>`;
-                document.querySelector('#start-button').addEventListener('click', () => {
-                    passages.innerHTML = `<div class="passage" data-passage="Intro_1">
-                        <p id="first-scene">The wagon leaves town.</p></div>`;
-                });
-                const title = document.querySelector('#passage-start');
-                return title.getBoundingClientRect().height > 0 && window.__vnRevivalTranslator.collectVisibleTextNodes({
-                    roots: [title], includeCompleted: true,
-                }).length === 0;
+                const translator = window.__vnRevivalTranslator;
+                const select = document.querySelector('#vnrevival-translator-love-and-corruption')
+                    .shadowRoot.querySelector('.language');
+                const failures = [];
+                for (const option of select.options) {
+                    select.value = option.value;
+                    select.dispatchEvent(new Event('change'));
+                    for (const name of ['Start', 'Options', 'Credits', 'Changelog', 'Gallery']) {
+                        openMenuFixture(name);
+                        const roots = [document.querySelector('#passages'), document.querySelector('#menu-dialog')];
+                        if (roots.some(root => !root.getBoundingClientRect().height) ||
+                            translator.collectVisibleTextNodes({roots, includeCompleted: true}).length) {
+                            failures.push([option.value, name]);
+                        }
+                    }
+                }
+                select.value = 'es';
+                select.dispatchEvent(new Event('change'));
+                return failures;
             })()
-        """), True)
+        """), [])
         evaluate("window.__vnRevivalTranslator.translateScreen()")
-        self.assertEqual(evaluate("document.querySelector('#start-button').textContent"), "Begin your adventure")
-        evaluate("document.querySelector('#start-button').click()")
+        self.assertEqual(evaluate("document.querySelector('#menu-dialog').textContent"), "Confirm menu choice")
+        self.assertFalse(evaluate("requests.some(request => /Open .* screen|Confirm menu choice/.test(request.text))"))
+        evaluate("""
+            document.body.dataset.tags = 'map:Inventory';
+            document.querySelector('#menu-dialog').remove();
+            const passages = document.querySelector('#passages');
+            passages.insertAdjacentHTML('beforeend', `<div class="passage" data-passage="Inventory">
+                <p id="first-scene">The wagon leaves town.</p></div>`);
+            selectDirectionLanguage('ru');
+        """)
         wait_until("document.querySelector('#first-scene')?.textContent === 'ru: The wagon leaves town.'")
-        self.assertFalse(evaluate("requests.some(request => request.text.includes('Begin your adventure'))"))
+        self.assertEqual(evaluate("document.querySelector('[data-passage=Gallery]').textContent.trim()"),
+                         "Open Gallery screen")
+        evaluate("document.querySelector('[data-passage=Gallery]').remove()")
 
     def check_character_name(self, evaluate, wait_until):
         evaluate("""
