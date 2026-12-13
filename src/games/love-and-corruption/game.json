@@ -5,6 +5,8 @@
   "siteSlug": "love-and-corruption",
   "translatorName": "Love and Corruption Translator",
   "sourceLanguage": "en",
+  "defaultTargetLanguage": "ru",
+  "requireSiteGlossary": true,
   "supportedVersions": ["0.4.15"],
   "storageNamespace": "love-and-corruption-translator",
   "cacheDatabase": "love-and-corruption-translator-cache"

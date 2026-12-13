@@ -1,4 +1,4 @@
-"""Launch the downloaded SugarCube game in an isolated Chromium app window."""
+"""Install and launch the SugarCube game in an isolated Chromium app window."""
 from __future__ import annotations
 
 import argparse
@@ -19,6 +19,7 @@ import time
 from urllib.parse import unquote, urlsplit
 import webbrowser
 
+from game_download import DownloadError, install_game, installed_entry
 from local_service import (
     BridgeError, LocalServiceBridge, LocalServiceHTTPServer, LocalServiceRequestHandler,
     _receive_websocket_message, _send_websocket_frame,
@@ -154,15 +155,21 @@ def launcher_lock(data_dir: Path):
         yield
 
 
-def selected_game(data_dir: Path, requested: Path | None) -> Path | None:
+def selected_game(data_dir: Path, requested: Path | None, download_url: str = "") -> Path | None:
+    if requested is not None:
+        return validated_game(requested)
     stored = data_dir / "game-path.txt"
     reselect = data_dir / ".reselect-game-executable"
-    if requested is None and stored.is_file() and not reselect.exists():
+    if stored.is_file() and not reselect.exists():
         try:
             return validated_game(Path(stored.read_text(encoding="utf-8")))
         except (OSError, ValueError, LaunchError):
             pass
-    candidate = requested if requested is not None else choose_game_file()
+    if download_url:
+        return install_game(data_dir, download_url, validated_game)
+    if installed_entry(data_dir).is_file():
+        return validated_game(installed_entry(data_dir))
+    candidate = choose_game_file()
     if candidate is None:
         return None
     return validated_game(candidate)
@@ -302,8 +309,8 @@ def helper(data_dir: Path, token: str, cdp_port: int, game_url: str):
             thread.join()
 
 
-def injected_script(game_url: str, helper_port: int, token: str, bundle: str) -> str:
-    bridge = json.dumps({"baseURL": f"http://127.0.0.1:{helper_port}", "token": token})
+def injected_script(game_url: str, helper_port: int, token: str, bundle: str, language: str | None = None) -> str:
+    bridge = json.dumps({"baseURL": f"http://127.0.0.1:{helper_port}", "token": token, "language": language})
     return (
         "(() => {\n"
         f"const expectedPath = new URL({json.dumps(game_url)}).pathname;\n"
@@ -345,7 +352,7 @@ def stop_browser(browser: subprocess.Popen):
                 browser.wait()
 
 
-def launch(game: Path, data_dir: Path):
+def launch(game: Path, data_dir: Path, language: str | None = None):
     browser_path = browser_executable()
     profile = data_dir / "browser"
     profile.mkdir(exist_ok=True)
@@ -362,7 +369,7 @@ def launch(game: Path, data_dir: Path):
         port, target = wait_for_target(browser, port_file, game_url)
         token = secrets.token_hex(32)
         with helper(data_dir, token, port, game_url) as helper_port:
-            source = injected_script(game_url, helper_port, token, bundle)
+            source = injected_script(game_url, helper_port, token, bundle, language)
             with devtools_connection(port, target) as connection:
                 devtools_command(connection, 1, "Page.enable", {})
                 devtools_command(connection, 2, "Page.addScriptToEvaluateOnNewDocument", {"source": source})
@@ -392,14 +399,17 @@ def show_error(message: str):
 def main() -> int:
     parser = argparse.ArgumentParser(description=APP_NAME)
     parser.add_argument("--game", type=Path, help="path to the extracted Love and Corruption HTML entry point")
+    parser.add_argument("--game-url", help="direct HTTPS URL for the verified v0.4.15 Public ZIP")
+    parser.add_argument("--language", help="initial target language on a new browser profile")
     args = parser.parse_args()
     try:
         data_dir = user_data_dir()
         with launcher_lock(data_dir):
-            game = selected_game(data_dir, args.game)
+            distribution = json.loads((RESOURCES / "distribution.json").read_text(encoding="utf-8"))
+            game = selected_game(data_dir, args.game, args.game_url or distribution["gameUrl"])
             if game is not None:
-                launch(game, data_dir)
-    except LaunchError as error:
+                launch(game, data_dir, args.language)
+    except (DownloadError, LaunchError) as error:
         show_error(str(error))
         return 1
     except (OSError, ValueError, BridgeError, subprocess.SubprocessError, http.client.HTTPException):

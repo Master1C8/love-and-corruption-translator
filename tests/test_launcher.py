@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import http.client
+import io
 import json
 from pathlib import Path
 import secrets
@@ -8,9 +10,11 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +22,7 @@ RESOURCES = ROOT / ".build" / "resources"
 sys.path.insert(0, str(RESOURCES))
 
 import launch
+import game_download
 from local_service import BridgeError, LocalServiceBridge
 
 
@@ -40,7 +45,8 @@ window.fetch = (input, init) => {
     const text = url.searchParams.get("q");
     const lang = url.searchParams.get("tl");
     requests.push({text, lang});
-    const response = new Response(JSON.stringify([[[lang + ": " + text]]]));
+    const result = text.includes("A VRTM") ? "Rewritten marker" : lang + ": " + text;
+    const response = new Response(JSON.stringify([[[result]]]));
     if (window.holdTranslation) return new Promise(resolve => window.completePending = () => resolve(response));
     return Promise.resolve(response);
 };
@@ -55,6 +61,40 @@ document.querySelector("#next").onclick = (event) => {
 
 
 class LauncherChecks(unittest.TestCase):
+    def test_download_verifies_archive_before_installing_and_reuses_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            archive = io.BytesIO()
+            with ZipFile(archive, "w") as package:
+                package.writestr(f"{game_download.ARCHIVE_ROOT}/{game_download.GAME_FILE}", FIXTURE)
+                package.writestr(f"{game_download.ARCHIVE_ROOT}/assets/icon.txt", "Game asset")
+            content = archive.getvalue()
+            url = "https://example.test/game.zip"
+            with patch.object(game_download, "ARCHIVE_SIZE", len(content)), patch.object(
+                game_download, "build_opener"
+            ) as opener:
+                opener.return_value.open.side_effect = lambda *args, **kwargs: io.BytesIO(content)
+                with self.assertRaisesRegex(game_download.DownloadError, "does not match"):
+                    launch.selected_game(data, None, url)
+                self.assertFalse(game_download.installed_entry(data).parent.exists())
+                with patch.object(game_download, "ARCHIVE_SHA256", hashlib.sha256(content).hexdigest()):
+                    entry = launch.selected_game(data, None, url)
+                    self.assertEqual(entry, game_download.installed_entry(data).resolve())
+                    self.assertEqual((entry.parent / "assets/icon.txt").read_text(), "Game asset")
+                    self.assertEqual(launch.selected_game(data, None, url), entry)
+                    self.assertEqual(opener.return_value.open.call_count, 2)
+                self.assertEqual(list((data / "games").glob(".install-*")), [])
+
+    def test_archive_rejects_paths_outside_the_game(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            archive = folder / "game.zip"
+            with ZipFile(archive, "w") as package:
+                package.writestr(f"{game_download.ARCHIVE_ROOT}/../outside", "invalid")
+            with self.assertRaisesRegex(game_download.DownloadError, "invalid file path"):
+                game_download.extract_archive(archive, folder / "staging")
+            self.assertFalse((folder / "outside").exists())
+
     def test_game_identity_and_unmodified_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             page = Path(tmp) / "Game file.html"
@@ -91,7 +131,25 @@ class LauncherChecks(unittest.TestCase):
             browser_path = launch.browser_executable()
         except launch.LaunchError as error:
             self.skipTest(str(error))
-        with tempfile.TemporaryDirectory(prefix="lac-launcher-test-") as tmp:
+        glossary_ready = threading.Event()
+        glossary_requested = threading.Event()
+
+        def glossary_response(request, **kwargs):
+            url = request.full_url
+            self.assertIn("/games/love-and-corruption/glossary?", url)
+            glossary_requested.set()
+            self.assertTrue(glossary_ready.wait(12))
+            payload = {"total": 2, "entries": [
+                {"id": "1", "term": "road", "translation": {"term": "дорога"}},
+                {"id": "2", "term": "new scene", "translation": {"term": "новая сцена"}},
+            ]}
+            response = io.BytesIO(json.dumps(payload).encode())
+            response.geturl = lambda: url
+            return response
+
+        with tempfile.TemporaryDirectory(prefix="lac-launcher-test-") as tmp, patch(
+            "local_service.open_url", side_effect=glossary_response
+        ):
             folder = Path(tmp)
             game = folder / "Synthetic game.html"
             game.write_text(FIXTURE, encoding="utf-8")
@@ -109,7 +167,7 @@ class LauncherChecks(unittest.TestCase):
                 token = secrets.token_hex(32)
                 with launch.helper(folder / "helper", token, port, game_url) as helper_port:
                     bundle = (RESOURCES / "translator.bundle.js").read_text(encoding="utf-8")
-                    source = launch.injected_script(game_url, helper_port, token, bundle)
+                    source = launch.injected_script(game_url, helper_port, token, bundle, "ru")
                     with launch.devtools_connection(port, target) as connection:
                         sequence = iter(range(1, 500))
 
@@ -154,20 +212,15 @@ class LauncherChecks(unittest.TestCase):
                         self.assertEqual(evaluate(
                             f"fetch('http://127.0.0.1:{helper_port}/v1/health', "
                             f"{{headers:{headers}}}).then(r => r.status)"), 200)
+                        self.assertTrue(glossary_requested.wait(8))
                         self.assertEqual(evaluate("requests.length"), 0)
-                        evaluate("""
-                            (() => {
-                                const panel = document.querySelector('#vnrevival-translator-love-and-corruption');
-                                const language = panel.shadowRoot.querySelector('.language');
-                                language.value = 'ru';
-                                language.dispatchEvent(new Event('change'));
-                            })()
-                        """)
-                        wait_until("document.querySelector('#line').textContent === 'ru: The road is quiet.'")
+                        self.assertEqual(evaluate("document.querySelector('#line').textContent"), "The road is quiet.")
+                        glossary_ready.set()
+                        wait_until("document.querySelector('#line').textContent === 'ru: The дорога is quiet.'")
                         wait_until("document.querySelector('#next').textContent === 'ru: Continue'")
                         self.assertFalse(evaluate("requests.some(r => r.text.includes('private save'))"))
                         evaluate("document.querySelector('#next').click()")
-                        wait_until("document.querySelector('#line').textContent === 'ru: A new scene appears.'")
+                        wait_until("document.querySelector('#line').textContent === 'ru: A новая сцена ru: appears.'")
                         evaluate("window.__vnRevivalTranslator.showOriginal()")
                         self.assertEqual(evaluate("document.querySelector('#line').textContent"), "A new scene appears.")
                         self.assertEqual(evaluate("window.__vnRevivalTranslator.settings().language"), "ru")
@@ -180,7 +233,7 @@ class LauncherChecks(unittest.TestCase):
                                 "loaded: !!window.__vnRevivalTranslator, "
                                 "language: window.__vnRevivalTranslator?.settings().language, "
                                 "readyState: document.readyState})")))
-                        self.assertEqual(evaluate("document.querySelector('#line').textContent"), "The road is quiet.")
+                        wait_until("document.querySelector('#line').textContent === 'ru: The дорога is quiet.'")
                         self.assertEqual(evaluate("requests.length"), 0)
                         evaluate("""
                             (() => {

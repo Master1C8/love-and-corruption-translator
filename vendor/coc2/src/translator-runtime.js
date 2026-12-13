@@ -73,8 +73,20 @@
     && /^[A-Za-z0-9-]{16,}$/.test(String(injectedLocalBridge.token || ""))
     ? Object.freeze({ baseURL: injectedLocalBridge.baseURL, token: injectedLocalBridge.token })
     : null;
+  const requireSiteGlossary = Boolean(LOCAL_BRIDGE && game.requireSiteGlossary);
+  function initialLanguage() {
+    const match = (value) => LANGUAGES.find(([code]) => code.toLowerCase() === String(value).toLowerCase())?.[0];
+    if (!LOCAL_BRIDGE || !game.defaultTargetLanguage) return SOURCE_LANGUAGE;
+    const requested = match(injectedLocalBridge.language);
+    if (requested) return requested;
+    for (const preference of navigator.languages || []) {
+      const language = match(preference) || match(preference.split("-")[0]);
+      if (language && language !== SOURCE_LANGUAGE) return language;
+    }
+    return match(game.defaultTargetLanguage) || SOURCE_LANGUAGE;
+  }
   const defaults = {
-    language: "en",
+    language: initialLanguage(),
     translateInterface: false,
     provider: "google",
     autoTranslate: true,
@@ -389,7 +401,11 @@
     return { source, connection };
   }
 
-  function providerCacheVariant(provider, connection = openAICompatibleConnection()) {
+  function providerCacheVariant(provider, connection = openAICompatibleConnection(), language = settings.language) {
+    if (provider === "google" && requireSiteGlossary) {
+      const glossary = siteTranslationConfig(language);
+      return glossary ? "site-terms-v1:" + glossary.fingerprint : "";
+    }
     if (!providerUsesOpenAICompatible(provider)) return "";
     return [
       connection.preset, connection.baseURL, connection.model,
@@ -623,11 +639,11 @@
     return lines.length === payload.entries && lines.every((line) => !!glossaryMappingKey(line));
   }
 
-  async function ensureSiteTranslationConfig(language = settings.language) {
+  async function ensureSiteTranslationConfig(language = settings.language, retry = false) {
     if (!LOCAL_BRIDGE || language === SOURCE_LANGUAGE) return null;
     if (siteTranslationConfigs.has(language)) return siteTranslationConfigs.get(language);
     const failedAt = siteTranslationConfigFailures.get(language) || 0;
-    if (Date.now() - failedAt < SITE_TRANSLATION_CONFIG_RETRY_MS) return null;
+    if (!retry && Date.now() - failedAt < SITE_TRANSLATION_CONFIG_RETRY_MS) return null;
     if (siteTranslationConfigPromises.has(language)) return siteTranslationConfigPromises.get(language);
     const pending = (async () => {
       const previousVariant = translationVariant();
@@ -641,12 +657,14 @@
           promptVersion: result.promptVersion,
           systemPrompt: result.systemPrompt.trim(),
           glossary: result.glossary.trim(),
-          entries: result.entries
+          entries: result.entries,
+          fingerprint: core.fingerprint(result.glossary.trim()),
+          googleTerms: requireSiteGlossary ? compileGoogleTerms(result.glossary) : null
         });
         siteTranslationConfigs.set(language, config);
         siteTranslationConfigFailures.delete(language);
         if (language === settings.language) {
-          if (providerUsesOpenAICompatible(settings.provider)
+          if ((requireSiteGlossary || providerUsesOpenAICompatible(settings.provider))
               && previousVariant !== translationVariant()) invalidateAppliedTranslations();
           syncOpenAICompatibleInputs();
         }
@@ -733,14 +751,68 @@
 
   function translationCacheKey(source, language, provider, connection) {
     return core.makeCacheKey(source, language, provider, game.id,
-      providerCacheVariant(provider, connectionForSource(source, connection)));
+      providerCacheVariant(provider, connectionForSource(source, connection), language));
+  }
+
+  function compileGoogleTerms(glossary) {
+    const terms = new Map();
+    for (const line of glossary.split(/\r?\n/).filter((value) => value.trim())) {
+      const [source, translation] = line.split("=").map((part) => part.trim());
+      terms.set(source.toLowerCase(), translation);
+    }
+    const alternatives = [...terms.keys()].sort((a, b) => b.length - a.length)
+      .map((term) => term.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&"));
+    const pattern = new RegExp("(?<![\\p{L}\\p{N}\\p{M}_])(" + alternatives.join("|")
+      + ")(?![\\p{L}\\p{N}\\p{M}_])", "giu");
+    return { terms, pattern };
+  }
+
+  async function translateGoogleChunk(chunk, glossary, translate) {
+    if (!glossary) return translate(chunk);
+    const { terms, pattern } = glossary;
+    const matches = [...chunk.matchAll(pattern)].filter((match) => terms.has(match[0].toLowerCase()));
+    if (!matches.length) return translate(chunk);
+    const literals = [];
+    const fragments = [];
+    let offset = 0;
+    for (const match of matches) {
+      fragments.push(chunk.slice(offset, match.index));
+      literals.push(terms.get(match[0].toLowerCase()));
+      offset = match.index + match[0].length;
+    }
+    fragments.push(chunk.slice(offset));
+    const prefix = "VRTM" + core.fingerprint(chunk);
+    const protectedText = fragments.map((fragment, index) =>
+      index < literals.length ? fragment + prefix + "X" + index + "Z" : fragment).join("");
+    if (fragments.some((fragment) => /\p{L}/u.test(fragment))
+        && core.utf8Length(protectedText) <= core.GOOGLE_MAX_CHARS
+        && !chunk.toLowerCase().includes(prefix.toLowerCase())) {
+      const result = await translate(protectedText);
+      const counts = Array(literals.length).fill(0);
+      const restored = result.replace(new RegExp(prefix + "\\s*X\\s*(\\d+)\\s*Z", "gi"), (marker, index) => {
+        if (!hasOwn(literals, index)) return marker;
+        counts[index] += 1;
+        return literals[index];
+      });
+      if (counts.every((count) => count === 1) && !restored.toLowerCase().includes(prefix.toLowerCase())) return restored;
+    }
+    // When a provider rewrites a marker, translate surrounding text and keep the approved terms.
+    const parts = [];
+    for (let index = 0; index < fragments.length; index += 1) {
+      const fragment = fragments[index];
+      if (/\p{L}/u.test(fragment)) {
+        parts.push(fragment.match(/^\s*/)[0] + (await translate(fragment.trim())).trim() + fragment.match(/\s*$/)[0]);
+      } else parts.push(fragment);
+      if (index < literals.length) parts.push(literals[index]);
+    }
+    return parts.join("");
   }
 
   async function translateText(source, language, provider, signal, onRetry, context = {}) {
     const connection = connectionForSource(source, context.connection);
     const key = translationCacheKey(source, language, provider, connection);
     let cached = await cacheGet(key);
-    if (!cached && provider === "google") {
+    if (!cached && provider === "google" && !requireSiteGlossary) {
       const legacyKey = core.makeCacheKey(source, language, provider);
       cached = await cacheGet(legacyKey);
       if (cached) {
@@ -755,8 +827,10 @@
     if (!selectedProvider) throw new Error("Unknown translation service");
     const chunks = selectedProvider.splitText(source);
     const parts = [];
+    const request = (chunk) => requestChunk(provider, chunk, language, signal, onRetry, { ...context, connection });
+    const glossary = provider === "google" ? siteTranslationConfig(language)?.googleTerms : null;
     for (const chunk of chunks) {
-      parts.push(await requestChunk(provider, chunk, language, signal, onRetry, { ...context, connection }));
+      parts.push(await translateGoogleChunk(chunk, glossary, request));
       await sleep(providerRequestDelay(provider), signal);
     }
     const translated = parts.join(" ").replace(/ +\n/g, "\n").trim();
@@ -1337,11 +1411,20 @@
   }
 
   async function runReservedJobs(jobs, manual, runAbortController) {
-    const needsSiteTranslationConfig = providerUsesOpenAICompatible(settings.provider)
+    const languageAtStart = settings.language;
+    const needsSiteTranslationConfig = (requireSiteGlossary || providerUsesOpenAICompatible(settings.provider))
       && settings.language !== SOURCE_LANGUAGE
       && !siteTranslationConfig(settings.language);
     if (needsSiteTranslationConfig) {
-      await ensureSiteTranslationConfig(settings.language);
+      if (requireSiteGlossary) setTranslationStatus((text) => text.siteGlossaryLoading);
+      const config = await ensureSiteTranslationConfig(languageAtStart, manual);
+      throwIfAborted(runAbortController.signal);
+      if (languageAtStart !== settings.language) return { outcome: "superseded", failedJobs: 0 };
+      if (!config && requireSiteGlossary) {
+        lastFailedJobs = jobs;
+        setTranslationStatus((text) => text.siteGlossaryUnavailable);
+        return { outcome: "failed", failedJobs: jobs.length };
+      }
     }
     throwIfAborted(runAbortController.signal);
     if (clearSourceLanguageTranslationState()) return;
@@ -1997,7 +2080,7 @@
     if (languageChanged && translationTargetsSourceLanguage() && abortController) abortController.abort();
     clearSourceLanguageTranslationState();
     saveSettings();
-    if ((languageChanged || providerChanged) && providerUsesOpenAICompatible(settings.provider)
+    if ((languageChanged || providerChanged) && (requireSiteGlossary || providerUsesOpenAICompatible(settings.provider))
         && settings.language !== SOURCE_LANGUAGE) {
       void ensureSiteTranslationConfig(settings.language);
     }

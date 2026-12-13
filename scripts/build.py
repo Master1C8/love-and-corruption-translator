@@ -24,6 +24,7 @@ GAME = ROOT / "src" / "games" / "love-and-corruption"
 BUILD = ROOT / ".build"
 DIST = ROOT / "dist"
 APP = "Love and Corruption Translator"
+GAME_URL = "https://vnrevival.fun/downloads/love-and-corruption/v0.4.15-public.zip"
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 LOCK = json.loads((ROOT / "scripts" / "runtime-lock.json").read_text(encoding="utf-8"))
 ICON = ROOT / "assets" / "launcher-icon.png"
@@ -59,11 +60,13 @@ def runtime_archive(platform: str) -> Path:
     return archive
 
 
-def bundle_assets(resources: Path):
+def bundle_assets(resources: Path, game_url: str = ""):
     resources.mkdir(parents=True, exist_ok=True)
     for file in ("local_service.py", "openai-compatible.json"):
         shutil.copy2(BASE / "src" / file, resources)
-    shutil.copy2(ROOT / "launcher" / "launch.py", resources)
+    for file in ("launch.py", "game_download.py"):
+        shutil.copy2(ROOT / "launcher" / file, resources)
+    (resources / "distribution.json").write_text(json.dumps({"gameUrl": game_url}) + "\n", encoding="utf-8")
     shutil.copy2(BASE / "LICENSE", resources / "LICENSE-CoC2.txt")
     manifest = json.loads((GAME / "game.json").read_text(encoding="utf-8"))
     payload = json.dumps(manifest, ensure_ascii=True)
@@ -111,10 +114,10 @@ def windows_icon(stage: Path) -> Path:
     return resource
 
 
-def windows(stage: Path, archive: Path):
+def windows(stage: Path, archive: Path, game_url: str):
     product = stage / APP
     resources = product / "resources"
-    bundle_assets(resources)
+    bundle_assets(resources, game_url)
     python = resources / "python"
     with zipfile.ZipFile(archive) as distribution:
         distribution.extractall(python)
@@ -128,11 +131,11 @@ def windows(stage: Path, archive: Path):
     return product
 
 
-def macos(stage: Path, archives: dict[str, Path]):
+def macos(stage: Path, archives: dict[str, Path], game_url: str):
     product = stage / f"{APP}.app"
     contents = product / "Contents"
     resources = contents / "Resources"
-    bundle_assets(resources)
+    bundle_assets(resources, game_url)
     for architecture, archive in archives.items():
         python = resources / f"python-{architecture}"
         python.mkdir()
@@ -161,12 +164,13 @@ def macos(stage: Path, archives: dict[str, Path]):
     return product
 
 
-def package(platform: str, archives: dict[str, Path]):
+def package(platform: str, archives: dict[str, Path], game_url: str):
     filename = f"Love-and-Corruption-Translator-{platform}-{VERSION}.zip"
     target = DIST / filename
     with tempfile.TemporaryDirectory(prefix=f"{platform}-", dir=BUILD) as tmp:
         stage = Path(tmp)
-        product = windows(stage, archives["windows"]) if platform == "Windows" else macos(stage, archives)
+        product = (windows(stage, archives["windows"], game_url) if platform == "Windows"
+                   else macos(stage, archives, game_url))
         candidate = stage / "product.zip"
         if platform == "macOS":
             subprocess.run(["/usr/bin/ditto", "-c", "-k", "--keepParent", "--norsrc",
@@ -192,10 +196,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("all", "Windows", "macOS"), default="all")
     parser.add_argument("--bundle-only", action="store_true", help="stage the browser bundle and launcher for tests")
+    parser.add_argument("--game-url", default=GAME_URL, help="override the direct HTTPS URL of the verified game ZIP")
     args = parser.parse_args()
     BUILD.mkdir(exist_ok=True)
     if args.bundle_only:
-        bundle_assets(BUILD / "resources")
+        bundle_assets(BUILD / "resources", args.game_url)
         return
     platforms = ("Windows", "macOS") if args.platform == "all" else (args.platform,)
     required = {"Windows": ("windows",), "macOS": ("aarch64", "x86_64")}
@@ -204,7 +209,7 @@ def main():
     with ThreadPoolExecutor(max_workers=len(all_runtimes)) as pool:
         archives = dict(zip(all_runtimes, pool.map(runtime_archive, all_runtimes)))
         for platform in platforms:
-            package(platform, {key: archives[key] for key in required[platform]})
+            package(platform, {key: archives[key] for key in required[platform]}, args.game_url)
 
 
 if __name__ == "__main__":
