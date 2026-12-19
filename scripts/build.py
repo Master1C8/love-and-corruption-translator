@@ -90,6 +90,9 @@ def bundle_assets(resources: Path):
     bundle.append(layout.replace("__GAME_LAYOUT_CSS__", json.dumps(layout_css)))
     runtime = (BASE / "src" / "translator-runtime.js").read_text(encoding="utf-8")
     bundle.append(runtime.replace("__VERSION__", VERSION))
+    subprocess.run([sys.executable, ROOT / "scripts/check_discord.py", BASE / "src/panel-view.js",
+                    BASE / "src/translator-runtime.js", resources / "local_service.py", GAME / "layout.js",
+                    GAME / "adapter.js"], check=True)
     (resources / "translator.bundle.js").write_text("\n;\n".join(bundle), encoding="utf-8")
 
 
