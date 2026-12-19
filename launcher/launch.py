@@ -352,8 +352,7 @@ class LauncherBridge(LocalServiceBridge):
     def open_vnrevival_game_page(self, game_slug):
         if game_slug != GAME_ID:
             raise BridgeError("invalid_game", "Unknown game", 400)
-        open_public_page(GAME_PAGE)
-        return {"ok": True}
+        return super().open_vnrevival_game_page(game_slug)
 
     def _translate(self, target, target_name, text, model, preset, base_url,
                    system_prompt=None, model_parameters=None):

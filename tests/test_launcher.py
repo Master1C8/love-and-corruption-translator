@@ -184,6 +184,16 @@ class LauncherChecks(unittest.TestCase):
             launch.dismiss_extra_blank_windows(None, count(), pages, "game")
         self.assertEqual(closed, ["extra"])
 
+    def test_help_opens_the_guide_and_rejects_other_games(self):
+        with tempfile.TemporaryDirectory() as data, patch.object(launch, "open_public_page") as external, \
+                patch.object(LocalServiceBridge, "_open_external_url") as browser:
+            bridge = launch.LauncherBridge(Path(data), credential_id=launch.GAME_ID)
+            with self.assertRaises(BridgeError):
+                bridge.open_vnrevival_game_page("other")
+            bridge.open_vnrevival_game_page(launch.GAME_ID)
+            browser.assert_called_once_with("https://vnrevival.fun/ru/games/love-and-corruption#translation-how-title")
+            external.assert_not_called()
+
     def test_astra_rejected_before_provider_call(self):
         with tempfile.TemporaryDirectory() as tmp:
             bridge = launch.LauncherBridge(Path(tmp))

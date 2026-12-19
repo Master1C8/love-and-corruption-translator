@@ -141,7 +141,8 @@
   let localLogBytes = null;
   let openAICompatibleStatus = null;
   let editingOpenAIKey = false;
-  let openAICompatibleBusy = false;
+  let savingKey = false;
+  let pendingStatus = null;
   const siteTranslationConfigs = new Map();
   const siteTranslationConfigPromises = new Map();
   const siteTranslationConfigFailures = new Map();
@@ -227,6 +228,21 @@
     while (memoryCache.size > MEMORY_CACHE_LIMIT) memoryCache.delete(memoryCache.keys().next().value);
   }
 
+  // Validate before localStorage, including settings restored from earlier versions.
+  function validCustomEndpoint(value) {
+    if (!value || value.length > 2048 || /[\s\\?#\x00-\x1f\x7f]/.test(value)) return false;
+    const parts = /^https?:\/\/([^/]+)(.*)$/i.exec(value);
+    if (!parts || parts[1].includes("@")) return false;
+    try {
+      const url = new URL(value);
+      if (decodeURIComponent(parts[2]).split("/").includes("..")) return false;
+      const host = url.hostname.replace(/\.$/, "");
+      return url.protocol === "https:" || host === "localhost" || host === "[::1]"
+        || /^127\.\d+\.\d+\.\d+$/.test(host);
+    } catch (_) {
+      return false;
+    }
+  }
   function loadSettings() {
     let parsed = null;
     try { parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null"); } catch (_) {}
@@ -239,7 +255,7 @@
     const openAICompatiblePreset = hasOwn(OPENAI_COMPATIBLE_PRESETS, source.openAICompatiblePreset)
       ? source.openAICompatiblePreset : defaults.openAICompatiblePreset;
     const customBaseURL = typeof source.openAICompatibleBaseURL === "string"
-      && source.openAICompatibleBaseURL.length <= 2048 ? source.openAICompatibleBaseURL.trim() : "";
+      && validCustomEndpoint(source.openAICompatibleBaseURL.trim()) ? source.openAICompatibleBaseURL.trim() : "";
     return {
       language: LANGUAGES.some(([code]) => code === source.language) ? source.language : defaults.language,
       translateInterface: typeof source.translateInterface === "boolean" ? source.translateInterface : defaults.translateInterface,
@@ -1931,11 +1947,19 @@
   syncTranslateTrigger();
   updateCollapsedState();
 
-  if (Number.isFinite(settings.x) && Number.isFinite(settings.y)) {
-    host.style.left = Math.max(0, Math.min(innerWidth - panel.getBoundingClientRect().width, settings.x)) + "px";
-    host.style.top = Math.max(0, Math.min(innerHeight - 44, settings.y)) + "px";
+  function positionPanel(x, y) {
+    // Keep the whole panel reachable, including during a window resize or a layout change.
+    const bounds = panel.getBoundingClientRect();
+    host.style.left = `clamp(0px, ${x}px, 100vw - ${bounds.width}px)`;
+    host.style.top = `clamp(0px, ${y}px, 100vh - ${bounds.height}px)`;
     host.style.right = "auto";
   }
+  function restorePanelPosition() {
+    if (Number.isFinite(settings.x) && Number.isFinite(settings.y)) positionPanel(settings.x, settings.y);
+  }
+  restorePanelPosition();
+  if (typeof ResizeObserver === "function") new ResizeObserver(restorePanelPosition).observe(panel);
+  else addEventListener("resize", restorePanelPosition);
 
   function panelLocale() {
     return game.localizeTranslatorPanel !== false && settings.translateInterface && INTERFACE_PRESETS[settings.language]
@@ -2071,7 +2095,7 @@
     }
     const fallback = available.some(([code]) => code === defaults.language) ? defaults.language : (available[0] && available[0][0]);
     languageSelect.value = available.some(([code]) => code === previous) ? previous : (fallback || "");
-    languageSelect.disabled = openAICompatibleBusy || !available.length;
+    languageSelect.disabled = !available.length;
     return languageSelect.value !== previous;
   }
   function persistControlSettings() {
@@ -2093,34 +2117,26 @@
     }
     if (settings.autoTranslate) scheduleAutoTranslation(50);
   }
-  function setOpenAICompatibleBusy(busy, keepModelPickerEnabled = false) {
-    openAICompatibleBusy = busy;
-    for (const control of [
-      openAICompatiblePresetSelect, openAICompatibleBaseURLInput,
-      openAICompatibleReasoningEffortSelect,
-      openAICompatibleConcurrencySelect,
-      openAICompatibleKeyInput
-    ]) control.disabled = busy || !LOCAL_BRIDGE;
-    const missingRequiredKey = !!(openAICompatibleStatus
-      && openAICompatibleStatus.requiresKey && !openAICompatibleStatus.configured);
-    openAICompatibleModelSelect.disabled = (busy && !keepModelPickerEnabled)
-      || !LOCAL_BRIDGE || missingRequiredKey;
-    if (!busy && LOCAL_BRIDGE && openAICompatiblePresetSelect.value !== "custom") {
-      openAICompatibleBaseURLInput.disabled = true;
-    }
+  function syncProviderControls() {
+    openAICompatiblePresetSelect.disabled = !LOCAL_BRIDGE;
+    openAICompatibleReasoningEffortSelect.disabled = !LOCAL_BRIDGE;
+    openAICompatibleConcurrencySelect.disabled = !LOCAL_BRIDGE;
+    const missingRequiredKey = openAICompatibleStatus?.requiresKey && !openAICompatibleStatus.configured;
+    openAICompatibleModelSelect.disabled = !LOCAL_BRIDGE || !!missingRequiredKey;
+    openAICompatibleModelSelect.setAttribute("aria-busy", String(!!pendingStatus));
+    openAICompatibleKeyInput.disabled = savingKey || !LOCAL_BRIDGE || !settings.openAICompatibleBaseURL;
+    openAICompatibleBaseURLInput.disabled = !LOCAL_BRIDGE || openAICompatiblePresetSelect.value !== "custom";
     syncKeyState();
-    languageSelect.disabled = busy || !languageSelect.options.length;
-    providerSelect.disabled = busy;
   }
   function syncKeyState() {
     const text = interfacePreset();
     const configured = !!(openAICompatibleStatus && openAICompatibleStatus.configured);
-    keyState.textContent = openAICompatibleBusy ? text.keyChecking : configured ? text.keySaved
+    keyState.textContent = savingKey || pendingStatus ? text.keyChecking : configured ? text.keySaved
       : openAICompatibleStatus ? (openAICompatibleStatus.requiresKey ? text.keyMissing : text.keyOptional)
       : text.keyUnknown;
     keyEditButton.hidden = !configured || editingOpenAIKey;
-    keyEditButton.disabled = openAICompatibleBusy || !LOCAL_BRIDGE;
-    openAICompatibleKeyInput.hidden = configured && !editingOpenAIKey;
+    keyEditButton.disabled = savingKey || !LOCAL_BRIDGE;
+    openAICompatibleKeyInput.hidden = configured && !editingOpenAIKey && !openAICompatibleKeyInput.value;
   }
   function syncReasoningEffortOptions(connection = openAICompatibleConnection()) {
     const supported = OPENAI_CONFIG.modelReasoningEfforts[connection.preset]?.[connection.model];
@@ -2159,7 +2175,7 @@
     }
     syncKeyState();
     openAICompatibleBaseURLInput.value = connection.baseURL;
-    openAICompatibleBaseURLInput.disabled = openAICompatibleBusy || !LOCAL_BRIDGE || connection.preset !== "custom";
+    openAICompatibleBaseURLInput.disabled = !LOCAL_BRIDGE || connection.preset !== "custom";
     populateOpenAICompatibleModelOptions(openAICompatibleModels, connection.model);
     syncReasoningEffortOptions(connection);
     openAICompatibleConcurrencySelect.value = String(connection.concurrency);
@@ -2216,7 +2232,9 @@
     settings.openAICompatibleSystemPrompt = systemPrompt || defaults.openAICompatibleSystemPrompt;
     if (endpointChanged || promptChanged) {
       if (connectionChanged) {
+        pendingStatus = null;
         openAICompatibleStatus = null;
+        openAICompatibleModels = [];
         editingOpenAIKey = false;
         openAICompatibleKeyInput.value = "";
       }
@@ -2277,36 +2295,45 @@
       return openAICompatibleStatus;
     }
     openAICompatibleBox.hidden = false;
-    if (!fromModelPicker) {
-      syncOpenAICompatibleInputs();
-      openAICompatibleKeyInput.value = "";
-      openAICompatibleModels = [];
-      populateOpenAICompatibleModelOptions([], openAICompatibleConnection().model);
-    }
-    if (!LOCAL_BRIDGE) {
+    if (pendingStatus) return pendingStatus;
+    const connection = openAICompatibleConnection();
+    if (!fromModelPicker) syncOpenAICompatibleInputs();
+    if (!LOCAL_BRIDGE || !connection.baseURL) {
       openAICompatibleStatus = null;
-      setStatus(`The local translation helper is not running. Restart the game through ${PRODUCT_NAME}.`);
-      setOpenAICompatibleBusy(false);
+      if (!LOCAL_BRIDGE) setStatus("The local translation helper is not running. Restart the game through " + PRODUCT_NAME + ".");
+      syncProviderControls();
       return null;
     }
-    setOpenAICompatibleBusy(true, fromModelPicker);
-    try {
-      const connection = openAICompatibleConnection();
-      openAICompatibleStatus = await requestLocalHelper("/v1/openai-compatible/status", {
-        body: { preset: connection.preset, baseURL: connection.baseURL }
-      });
-      openAICompatibleModels = sortedOpenAICompatibleModels(openAICompatibleStatus.models);
-      populateOpenAICompatibleModelOptions(openAICompatibleModels, connection.model);
-      return openAICompatibleStatus;
-    } catch (error) {
+
+    // A provider change or key write detaches the old request. Neither its
+    // outcome nor its finally block may affect the replacement connection.
+    const request = requestLocalHelper("/v1/openai-compatible/status", {
+      body: { preset: connection.preset, baseURL: connection.baseURL }
+    }).then(result => {
+      if (pendingStatus !== request) return null;
+      openAICompatibleStatus = result;
+      openAICompatibleModels = sortedOpenAICompatibleModels(result.models);
+      populateOpenAICompatibleModelOptions(openAICompatibleModels, settings.openAICompatibleModel);
+      return result;
+    }).catch(error => {
+      if (pendingStatus !== request) return null;
       openAICompatibleStatus = null;
       setStatus(error && error.message ? error.message : "Could not check the OpenAI-compatible provider");
       return null;
-    } finally {
-      setOpenAICompatibleBusy(false);
-    }
+    }).finally(() => {
+      if (pendingStatus === request) {
+        pendingStatus = null;
+        syncProviderControls();
+      }
+    });
+    pendingStatus = request;
+    syncProviderControls();
+    return request;
   }
   function updateProviderHint() {
+    pendingStatus = null;
+    openAICompatibleStatus = null;
+    openAICompatibleKeyInput.value = "";
     const selectedProvider = PROVIDERS[providerSelect.value];
     populateLanguageOptions(providerSelect.value, languageSelect.value || settings.language);
     if (providerUsesOpenAICompatible(providerSelect.value)) {
@@ -2362,13 +2389,20 @@
     await refreshOpenAICompatibleStatus();
   });
   openAICompatibleBaseURLInput.addEventListener("change", async () => {
+    const baseURL = openAICompatibleBaseURLInput.value.trim();
+    if (baseURL && !validCustomEndpoint(baseURL)) {
+      openAICompatibleBaseURLInput.value = settings.openAICompatibleBaseURL;
+      setStatus("Invalid API address. Use HTTPS or local HTTP without credentials, query or fragment.");
+      return;
+    }
+    if (baseURL === settings.openAICompatibleBaseURL) return;
     applyOpenAICompatibleSettings({
-      preset: "custom", baseURL: openAICompatibleBaseURLInput.value, model: ""
+      preset: "custom", baseURL, model: ""
     });
     await refreshOpenAICompatibleStatus();
   });
   openAICompatibleModelSelect.addEventListener("pointerdown", () => {
-    if (!openAICompatibleBusy && !openAICompatibleModelSelect.disabled) {
+    if (!savingKey && !pendingStatus && !openAICompatibleModelSelect.disabled) {
       void refreshOpenAICompatibleStatus({ fromModelPicker: true });
     }
   });
@@ -2395,16 +2429,46 @@
       setStatus(interfacePreset().keyMissing);
       return;
     }
-    let model = openAICompatibleModelSelect.value;
+    const model = openAICompatibleModelSelect.value;
     if (model === OPENAI_COMPATIBLE_MANUAL_MODEL_VALUE) {
-      const entered = prompt("Enter the exact model ID", connection.model);
-      if (entered === null || !entered.trim()) {
-        populateOpenAICompatibleModelOptions(openAICompatibleModels, connection.model);
-        return;
+      // Embedded browsers may not support prompt(). Keep the committed option until Enter or blur.
+      populateOpenAICompatibleModelOptions(openAICompatibleModels, connection.model);
+      const input = document.createElement("input");
+      input.className = "openAICompatibleManualModel";
+      input.placeholder = interfacePreset().enterModel;
+      input.setAttribute("aria-label", input.placeholder);
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.maxLength = 512;
+      input.value = connection.model;
+      openAICompatibleModelSelect.after(input);
+      let finished = false;
+      function finish(commit) {
+        if (finished) return;
+        finished = true;
+        const value = input.value.trim();
+        input.remove();
+        if (!commit || !value || value === OPENAI_COMPATIBLE_MANUAL_MODEL_VALUE) return;
+        if (settings.openAICompatiblePreset !== connection.preset || settings.openAICompatibleBaseURL !== connection.baseURL) return;
+        applyOpenAICompatibleSettings({ preset: connection.preset, baseURL: connection.baseURL, model: value });
+        setStatus("OpenAI-compatible model selected");
       }
-      model = entered.trim();
+      input.addEventListener("blur", () => finish(true));
+      input.addEventListener("keydown", event => {
+        if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        finish(event.key === "Enter");
+        openAICompatibleModelSelect.focus();
+      });
+      input.focus();
+      input.select();
+      return;
     }
-    if (!model) return;
+    if (!model) {
+      populateOpenAICompatibleModelOptions(openAICompatibleModels, connection.model);
+      return;
+    }
     applyOpenAICompatibleSettings({
       preset: connection.preset,
       baseURL: connection.baseURL,
@@ -2468,28 +2532,36 @@
     setStatus("Default system prompt restored");
   });
   async function saveOpenAICompatibleKey() {
-    if (openAICompatibleBusy) return;
+    if (savingKey || !settings.openAICompatibleBaseURL) return;
     const apiKey = openAICompatibleKeyInput.value.trim();
     if (!apiKey) {
       setStatus("Enter an API key first.");
       return;
     }
     const connection = openAICompatibleConnection();
-    setOpenAICompatibleBusy(true);
+    savingKey = true;
+    pendingStatus = null;
+    syncProviderControls();
+    const stillCurrent = () => providerUsesOpenAICompatible(providerSelect.value)
+      && connection.preset === settings.openAICompatiblePreset && connection.baseURL === settings.openAICompatibleBaseURL;
     try {
       await requestLocalHelper("/v1/openai-compatible/key", {
         body: { preset: connection.preset, baseURL: connection.baseURL, apiKey }
       });
+      if (!stillCurrent()) return;
       openAICompatibleKeyInput.value = "";
       editingOpenAIKey = false;
       autoBlockedVariant = null;
-      await refreshOpenAICompatibleStatus();
+      pendingStatus = null;
+      void refreshOpenAICompatibleStatus();
       setStatus(`${OPENAI_COMPATIBLE_PRESETS[connection.preset].name} API key saved securely`);
     } catch (error) {
+      if (!stillCurrent()) return;
       openAICompatibleKeyInput.value = "";
       setStatus(error && error.message ? error.message : "Could not save the API key");
     } finally {
-      setOpenAICompatibleBusy(false);
+      savingKey = false;
+      syncProviderControls();
     }
   }
   keyEditButton.addEventListener("click", () => {
@@ -2515,11 +2587,7 @@
   });
   bar.addEventListener("pointermove", (event) => {
     if (!drag) return;
-    const x = Math.max(0, Math.min(innerWidth - host.offsetWidth, event.clientX - drag.dx));
-    const y = Math.max(0, Math.min(innerHeight - 36, event.clientY - drag.dy));
-    host.style.left = x + "px";
-    host.style.top = y + "px";
-    host.style.right = "auto";
+    positionPanel(event.clientX - drag.dx, event.clientY - drag.dy);
   });
   bar.addEventListener("pointerup", () => {
     if (!drag) return;
@@ -2532,6 +2600,8 @@
 
   addEventListener("keydown", (event) => {
     if (event.ctrlKey && event.shiftKey && event.code === "KeyT") {
+      const target = event.composedPath()[0];
+      if (event.isComposing || target?.isContentEditable || target?.matches?.("input, textarea, select")) return;
       event.preventDefault();
       event.stopPropagation();
       translateScreen(true);
