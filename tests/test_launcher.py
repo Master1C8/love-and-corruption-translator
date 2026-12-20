@@ -593,18 +593,17 @@ class LauncherChecks(unittest.TestCase):
         """))
         wait_until("['prose','inline','speaker','dialogue','button','toast','nested','tooltip'].every(id => "
                    "document.getElementById('font-' + id).dataset.vnrevivalLanguage === 'ru')")
-        wait_until("fontProbe('button', 15.3)")
-        self.assertTrue(evaluate("fontProbe('speaker', 20.4) && fontProbe('toast', 17) && "
-                                 "fontProbe('nested', 17) && fontProbe('tooltip', 17)"))
-        self.assertTrue(evaluate("fontProbe('prose', 25) && fontProbe('inline', 25) && fontProbe('dialogue', 22)"))
+        # Different translation batches can schedule font updates on different frames.
+        wait_until("fontProbe('button', 15.3) && fontProbe('speaker', 20.4) && fontProbe('toast', 17) && "
+                   "fontProbe('nested', 17) && fontProbe('tooltip', 17) && fontProbe('prose', 25) && "
+                   "fontProbe('inline', 25) && fontProbe('dialogue', 22)")
 
         command("Emulation.setDeviceMetricsOverride", width=1000, height=720,
                 deviceScaleFactor=1, mobile=False)
         wait_until("fontProbe('button', 18.36)")
         evaluate("setGameFontSize('interface', 75); setGameFontSize('story', 120)")
-        wait_until("fontProbe('button', 16.2) && fontProbe('prose', 30)")
-        self.assertTrue(evaluate("fontProbe('dialogue', 26.4) && fontProbe('inline', 30) && "
-                                 "fontProbe('speaker', 18) && fontProbe('nested', 15)"))
+        wait_until("fontProbe('button', 16.2) && fontProbe('prose', 30) && fontProbe('dialogue', 26.4) && "
+                   "fontProbe('inline', 30) && fontProbe('speaker', 18) && fontProbe('nested', 15)")
         evaluate("setGameFontSize('interface', 100)")
         wait_until("fontProbe('button', 21.6) && fontProbe('prose', 30)")
         evaluate("setGameFontSize('interface', 75)")
